@@ -11,7 +11,11 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   touches the URL (the hub owns it).
 - Providers return the common `Fare` shape; the scanner/store never see provider field names.
   Travelpayouts v3 field names are unverified (docs 403'd): keep parsing tolerant of v1/v2 names.
-- No scraping of Google Flights/Skyscanner, and never book anything. Links only open a search.
+- No scraping of Google Flights/Skyscanner ourselves; Google data comes only through SerpApi.
+  Never book anything. Links only open a search.
+- SerpApi searches cost the user's quota (250/month free): every new call path must record usage
+  (`store.add_usage("serpapi", ...)`) and respect GoogleChecker's budget. Tests use MockTransport;
+  never hit the real API from tests.
 - Travelpayouts prices are cached/indicative: label them as such, offer the Duffel live check.
 - Demo data must always be labelled as demo in the UI.
 - API reports whether keys are set, never their values.

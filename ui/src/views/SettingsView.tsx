@@ -37,10 +37,15 @@ export function SettingsView({ shell }: { shell: Shell }) {
           {st?.demo ? <>Demo data (no key set)</> : <>Travelpayouts / Aviasales <span className="dlr-muted">(cached prices from recent searches)</span></>}
           <span className={`dlr-dot ${st?.keys.travelpayouts ? "ok" : ""}`} /> {st?.keys.travelpayouts ? "token set" : "TRAVELPAYOUTS_TOKEN not set"}
         </dd>
+        <dt>Google Flights</dt>
+        <dd>
+          {st?.keys.serpapi ? "Via SerpApi: checks your trips and powers Live price" : "Off"}
+          <span className={`dlr-dot ${st?.keys.serpapi ? "ok" : ""}`} /> {st?.keys.serpapi ? "key set" : "SERPAPI_KEY not set (optional)"}
+        </dd>
         <dt>Live price checks</dt>
         <dd>
-          {st?.live_check ? "Duffel" : "Off"}
-          <span className={`dlr-dot ${st?.keys.duffel ? "ok" : ""}`} /> {st?.keys.duffel ? "token set" : "DUFFEL_TOKEN not set (optional)"}
+          {st?.live_source === "google" ? "Google Flights (1 search each)" : st?.live_source === "duffel" ? "Duffel" : "Off"}
+          <span className={`dlr-dot ${st?.keys.duffel ? "ok" : ""}`} /> {st?.keys.duffel ? "Duffel token set" : "DUFFEL_TOKEN not set (optional)"}
         </dd>
       </dl>
       <p className="dlr-muted dlr-small">
@@ -72,6 +77,38 @@ export function SettingsView({ shell }: { shell: Shell }) {
       </label>
       <label className="dlr-field"><span>Departure airports (IATA, comma-separated; LON = all London)</span>
         <input value={s.origins.join(", ")} onChange={(e) => set("origins", e.target.value.split(/[,\s]+/).filter(Boolean))} /></label>
+
+      <h2>Google Flights checks</h2>
+      {st?.google ? (
+        <p>
+          <strong>{st.google.used_month}</strong> of {st.google.budget} searches used this month
+          <span className="dlr-muted"> · {st.google.allowance_today} left in today's share</span>
+          {st.google.account_left !== null && (
+            <span className="dlr-muted"> · SerpApi says {st.google.account_left} left on the account</span>
+          )}
+        </p>
+      ) : (
+        <p className="dlr-muted dlr-small">Add <code>SERPAPI_KEY</code> to <code>.env</code> (free plan: 250 searches a month) to check your trips on Google Flights.</p>
+      )}
+      <p className="dlr-muted dlr-small">
+        Each trip costs 1 search per destination per 2 months of departure window (a price for every date), plus 1 for Google's
+        typical price range. Automatic checks spread the budget over the month; “Check now” on a trip ignores the daily share.
+        Trips set to “anywhere” are skipped (Google needs a destination).
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.google_enabled} onChange={(e) => set("google_enabled", e.target.checked)} /> Check trips on Google Flights
+        </label>
+        <label className="dlr-field"><span>Monthly budget (searches)</span>
+          <input className="dlr-num" type="number" min={0} value={s.google_monthly_budget}
+            onChange={(e) => set("google_monthly_budget", Number(e.target.value))} /></label>
+        <label className="dlr-field"><span>Re-check each trip every (hours)</span>
+          <input className="dlr-num" type="number" min={1} value={s.google_check_hours}
+            onChange={(e) => set("google_check_hours", Number(e.target.value))} /></label>
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.google_insights} onChange={(e) => set("google_insights", e.target.checked)} /> Get Google's typical price (+1 search)
+        </label>
+      </div>
 
       <h2>What counts as a deal</h2>
       <div className="dlr-row">

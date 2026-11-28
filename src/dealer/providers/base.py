@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import quote
 
 
@@ -65,6 +65,7 @@ class LiveOffer:
     airline: str
     transfers: int | None
     summary: str
+    insights: Any = None   # serpapi.Insights when the price came from Google Flights
 
 
 class LivePricer(Protocol):

@@ -12,14 +12,19 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from .google_checks import PROVIDER as GOOGLE_PROVIDER
+from .google_checks import GoogleChecker, google_grade
 from .places import LONDON_AIRPORTS
 from .providers.base import Fare, FareProvider, FareQuery, LivePricer, ProviderError
+from .providers.serpapi import SerpApiGoogleFlights
 from .scoring import score_price
 from .store import Store, route_key
+
+GRADE_RANK = {None: 0, "good": 1, "great": 2}
 
 Progress = Callable[[str], None]
 
@@ -99,14 +104,25 @@ class ScanResult:
     fares: int = 0
     deals: int = 0
     errors: list[str] = field(default_factory=list)
+    google_searches: int = 0
+    notes: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        msg = f"{self.fares} fares, {self.deals} deals"
+        if self.google_searches:
+            msg += f"; {self.google_searches} Google searches"
+        if self.notes:
+            msg += f"; skipped: {'; '.join(self.notes)}"
+        return msg
 
 
 class Scanner:
     def __init__(self, store: Store, provider: FareProvider, *, today: Callable[[], date] = date.today,
-                 pause: float | None = None):
+                 pause: float | None = None, google: SerpApiGoogleFlights | None = None):
         self.store = store
         self.provider = provider
         self.today = today
+        self.google = GoogleChecker(store, google, today) if google else None
         # Be polite to real APIs between calls; the demo provider needs no pause.
         self.pause = pause if pause is not None else (0.0 if provider.name == "demo" else 0.3)
 
@@ -157,6 +173,19 @@ class Scanner:
                     time.sleep(self.pause)
             collected.append((p, _cheapest_per_key(fares), clean))
 
+        if self.google and (scope in ("all", "watches") or scope.startswith("watch:")) and not (stop and stop.is_set()):
+            only = int(scope.split(":", 1)[1]) if scope.startswith("watch:") else None
+            ws = [w for w in self.store.watches() if (w["id"] == only if only is not None else w["enabled"])]
+            g = self.google.run(ws, cfg, forced=only is not None, say=say)
+            res.google_searches, res.notes = g.searches, g.skipped
+            res.errors.extend(f"Google: {e}" for e in g.errors)
+            for w in ws:
+                if w["id"] in g.fares:
+                    cap = w.get("max_price")
+                    collected.append((Planned(f"google:{w['id']}", w["id"], [], lambda f: True,
+                                              under_budget=lambda f, cap=cap: cap is not None and f.price <= cap),
+                                      _cheapest_per_key(g.fares[w["id"]]), True))
+
         say("Scoring against price history")
         self.store.record_observations((f for _, fs, _ in collected for f in fs), today)
         since = today - timedelta(days=int(cfg["lookback_days"]))
@@ -167,6 +196,10 @@ class Scanner:
                 if route not in histories:
                     histories[route] = self.store.history(route, since)
                 s = score_price(f.price, f.depart_date, histories[route], today, cfg)
+                if f.extra.get("google_level") or f.extra.get("google_low"):
+                    g_grade = google_grade(f.price, f.extra.get("google_level"), f.extra.get("google_low"))
+                    if GRADE_RANK[g_grade] > GRADE_RANK[s.grade]:
+                        s = replace(s, grade=g_grade)
                 ub = p.under_budget(f)
                 self.store.upsert_offer(p.scope, p.watch_id, f, s, ub, started)
                 res.fares += 1
@@ -184,10 +217,18 @@ class Scanner:
         if not o:
             raise KeyError(offer_id)
         ret = date.fromisoformat(o["return_date"]) if o["return_date"] else None
-        live = pricer.cheapest(o["origin_airport"], o["destination_airport"], date.fromisoformat(o["depart_date"]),
-                               ret, max_connections=1 if (o["transfers"] or 0) <= 1 else 2)
+        origin = o["origin_airport"] if pricer.name == "google" else o["origin_airport"].split("/")[0]
+        before = getattr(pricer, "calls", 0)
+        try:
+            live = pricer.cheapest(origin, o["destination_airport"], date.fromisoformat(o["depart_date"]),
+                                   ret, max_connections=1 if (o["transfers"] or 0) <= 1 else 2)
+        finally:
+            if pricer.name == "google":
+                self.store.add_usage(GOOGLE_PROVIDER, getattr(pricer, "calls", 0) - before, self.today())
         if live:
-            self.store.set_live(offer_id, live.price, live.currency, live.summary)
+            ins = live.insights
+            google = {"level": ins.level, "low": ins.typical_low, "high": ins.typical_high} if ins else None
+            self.store.set_live(offer_id, live.price, live.currency, live.summary, google)
         else:
             self.store.set_live(offer_id, None, None, "No live offers for these dates")
         return self.store.offer(offer_id)  # type: ignore[return-value]
@@ -253,7 +294,7 @@ class ScanJobs:
         elif res.errors:
             status, msg = "partial", f"{len(res.errors)} of {res.queries} searches failed: {res.errors[0]}"
         else:
-            status, msg = "ok", f"{res.fares} fares, {res.deals} deals"
+            status, msg = "ok", res.summary()
         self.store.finish_scan(sid, status, queries=res.queries, fares=res.fares, deals=res.deals,
                                errors=len(res.errors), message=msg)
         self._set(status=status, message=msg, fares=res.fares, deals=res.deals,

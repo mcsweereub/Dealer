@@ -127,6 +127,9 @@ function ScanBox({ status, onScan }: { status: Status | null; onScan: () => void
         <div className="dlr-muted dlr-small">
           {status?.last_scan ? <>Last scan {when(status.last_scan.started_at)}</> : "No scans yet"}
           {status?.next_scan && <><br />Next {when(status.next_scan)}</>}
+          {status?.google && (
+            <><br /><span title="Google Flights searches (SerpApi) used this month">Google {status.google.used_month}/{status.google.budget} this month</span></>
+          )}
           {s && (s.status === "error" || s.status === "partial") && (
             <div className={s.status === "error" ? "dlr-error" : "dlr-warn"} title={s.message}>
               {s.status === "error" ? "Last scan failed" : "Some searches failed"}

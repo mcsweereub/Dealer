@@ -39,6 +39,10 @@ export interface Offer {
   live_currency: string | null;
   live_summary: string | null;
   live_checked_at: string | null;
+  google_level: "low" | "typical" | "high" | null;
+  google_low: number | null;
+  google_high: number | null;
+  google_checked_at: string | null;
   destination_name: string;
   country: string;
   region: string;
@@ -107,8 +111,10 @@ export interface Status {
   provider: string;
   demo: boolean;
   cached_prices: boolean;
-  keys: { travelpayouts: boolean; duffel: boolean };
+  keys: { travelpayouts: boolean; duffel: boolean; serpapi: boolean };
+  google: GoogleBudget | null;
   live_check: boolean;
+  live_source: string | null;
   scan: ScanState;
   next_scan: string | null;
   last_scan: ScanRow | null;
@@ -130,6 +136,19 @@ export interface Settings {
   great_discount: number;
   min_samples: number;
   lookback_days: number;
+  google_enabled: boolean;
+  google_monthly_budget: number;
+  google_check_hours: number;
+  google_insights: boolean;
+}
+
+export interface GoogleBudget {
+  budget: number;
+  used_month: number;
+  used_today: number;
+  allowance_today: number;
+  account_left: number | null;
+  account_per_month: number | null;
 }
 
 export interface Place {

@@ -64,6 +64,12 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             {o.grade === "good" && <span className="dlr-badge good">Good deal</span>}
             {o.under_budget ? <span className="dlr-badge budget">Under your budget</span> : null}
             {o.new_low ? <span className="dlr-badge low">Lowest seen</span> : null}
+            {o.google_level && (
+              <span className={`dlr-badge ${o.google_level === "low" ? "good" : "low"}`}
+                title="Google Flights' own view of this price for the route and dates">
+                Google: {o.google_level} price
+              </span>
+            )}
             {o.status === "new" && o.interesting ? <span className="dlr-badge new">New</span> : null}
           </div>
         </div>
@@ -75,6 +81,9 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             </div>
           ) : (
             <div className="dlr-muted dlr-small">building price history</div>
+          )}
+          {o.google_low !== null && o.google_high !== null && (
+            <div className="dlr-muted dlr-small">Google typical {price(o.google_low, o.currency)}–{price(o.google_high, o.currency)}</div>
           )}
           {o.prev_price !== null && o.prev_price !== o.price && (
             <div className="dlr-muted dlr-small">was {price(o.prev_price, o.currency)}</div>
@@ -107,6 +116,11 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             Dismiss
           </button>
         ) : null}
+        {o.source === "google" && (
+          <span className="dlr-muted dlr-small dlr-push" title="From a Google Flights search via SerpApi">
+            Google Flights price · checked {when(o.last_seen)}
+          </span>
+        )}
         {o.source === "travelpayouts" && (
           <span className="dlr-muted dlr-small dlr-push" title="Cached prices from recent Aviasales searches; confirm before booking">
             cached price · seen {when(o.last_seen)}

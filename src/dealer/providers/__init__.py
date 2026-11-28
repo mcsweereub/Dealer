@@ -6,10 +6,12 @@ from .. import settings
 from .base import Fare, FareProvider, FareQuery, LiveOffer, LivePricer, ProviderError
 from .demo import DemoProvider
 from .duffel import DuffelPricer
+from .serpapi import SerpApiGoogleFlights
 from .travelpayouts import TravelpayoutsProvider
 
-__all__ = ["Fare", "FareProvider", "FareQuery", "LiveOffer", "LivePricer", "ProviderError",
-           "DemoProvider", "DuffelPricer", "TravelpayoutsProvider", "from_env", "live_pricer_from_env"]
+__all__ = ["Fare", "FareProvider", "FareQuery", "LiveOffer", "LivePricer", "ProviderError", "DemoProvider",
+           "DuffelPricer", "SerpApiGoogleFlights", "TravelpayoutsProvider", "from_env", "google_from_env",
+           "live_pricer_from_env"]
 
 
 def from_env() -> FareProvider:
@@ -22,6 +24,14 @@ def from_env() -> FareProvider:
     return TravelpayoutsProvider(token, market=settings.travelpayouts_market())
 
 
-def live_pricer_from_env() -> LivePricer | None:
+def google_from_env() -> SerpApiGoogleFlights | None:
+    key = settings.serpapi_key()
+    return SerpApiGoogleFlights(key) if key else None
+
+
+def live_pricer_from_env(google: SerpApiGoogleFlights | None = None) -> LivePricer | None:
+    """Google Flights (SerpApi) when available, it also gives Google's typical range; else Duffel."""
+    if google:
+        return google
     token = settings.duffel_token()
     return DuffelPricer(token) if token else None

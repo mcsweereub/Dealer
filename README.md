@@ -15,7 +15,8 @@ as [TheInformantGUI](../TheInformantGUI).
 ```
 src/dealer/
   providers/      fare sources behind one Fare shape: travelpayouts (discovery + trips),
-                  duffel (live check of one trip), demo (made-up fares, no key needed)
+                  serpapi (Google Flights), duffel (live check), demo (made-up fares, no key needed)
+  google_checks.py  budgeted Google Flights checks of your trips (calendar + typical price range)
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
                   ScanJobs = one scan at a time + a timer while the backend runs
   scoring.py      what counts as a deal (median of recent prices for the route)
@@ -64,7 +65,8 @@ uv run dealer-scan -q
 | Source | Used for | Cost | Notes |
 |---|---|---|---|
 | Travelpayouts / Aviasales Data API (`/aviasales/v3/prices_for_dates`) | discovery sweeps and watches | free token | **Cached** prices from searches people ran recently, so they're indicative: confirm before booking. One call covers "LON → anywhere, whole month". |
-| Duffel offer requests | "Live price" for one exact trip | searching is free | Optional. Never books anything. |
+| Google Flights via SerpApi (`google_flights_calendar`, `google_flights`) | your trips, and "Live price" | free plan: 250 searches/month | Optional. Real Google prices plus Google's typical price range and low/typical/high verdict. Budgeted, see below. |
+| Duffel offer requests | "Live price" when there's no SerpApi key | searching is free | Optional. Never books anything. |
 | Demo | trying the app with no key | – | Made-up fares, labelled as demo data in the UI. |
 
 Options that don't work: Amadeus Self-Service shut down on 17 July 2026, Kiwi Tequila is invite-only,
@@ -75,6 +77,27 @@ The public mirrors of the Travelpayouts docs only cover v1/v2, so the v3 parser 
 styles (`price`/`value`, `departure_at`/`depart_date`, `transfers`/`number_of_changes`) and treats
 every field as optional. After adding a real token, run one scan and check that fares appear. If none
 do, look at **Settings → Recent scans** for the error.
+
+## Google Flights checks (SerpApi)
+
+With `SERPAPI_KEY` set, every saved trip with at least one destination is also checked on Google Flights:
+
+- **1 calendar search** per destination for each 2-month slice of the departure window. This returns a
+  Google price for every departure date, using the middle of your nights range as the trip length.
+- **1 flights search** on the cheapest of those dates. This gets Google's typical price range and its
+  low/typical/high verdict. A fare below Google's typical range counts as **good**; 15% or more below
+  counts as **great**.
+
+So a typical trip (one destination, a window under two months) costs 2 searches per check.
+
+**Budget.** Automatic checks run at most once per trip every `google_check_hours` (24 by default).
+They spread `google_monthly_budget` (200 by default, leaving 50 of the free 250 for manual use)
+evenly over the days left in the month. A trip that would overspend today's share waits until the
+next day. "Check now" on a trip ignores the daily share, and so does "Live price" (1 search each).
+Both stop only when SerpApi reports no searches left. Usage shows in the sidebar and in Settings.
+
+Trips set to "anywhere" are skipped, because Google needs a destination. Discovery stays on
+Travelpayouts.
 
 ## How deals are scored
 

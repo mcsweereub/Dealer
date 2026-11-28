@@ -157,3 +157,18 @@ def search(q: str, limit: int = 12) -> list[dict]:
         elif any(q in h for h in hay):
             contains.append(p)
     return [asdict(p) for p in (exact + starts + contains)[:limit]]
+
+
+# City codes that aren't themselves airports (Google Flights wants airport codes).
+CITY_AIRPORTS: dict[str, list[str]] = {
+    LONDON: list(LONDON_AIRPORTS), "PAR": ["CDG", "ORY"], "ROM": ["FCO", "CIA"], "MIL": ["MXP", "LIN", "BGY"],
+    "STO": ["ARN", "BMA"], "REK": ["KEF"], "BUH": ["OTP"], "TCI": ["TFS", "TFN"], "TYO": ["HND", "NRT"],
+    "OSA": ["KIX", "ITM"], "SEL": ["ICN", "GMP"], "BJS": ["PEK", "PKX"], "SHA": ["PVG", "SHA"],
+    "NYC": ["JFK", "EWR", "LGA"], "WAS": ["IAD", "DCA", "BWI"], "CHI": ["ORD", "MDW"], "ORL": ["MCO"],
+    "YTO": ["YYZ"], "YMQ": ["YUL"], "SAO": ["GRU", "CGH"], "RIO": ["GIG"], "BUE": ["EZE", "AEP"],
+}
+
+
+def airports_for(code: str) -> list[str]:
+    code = (code or "").upper()
+    return CITY_AIRPORTS.get(code, [code])

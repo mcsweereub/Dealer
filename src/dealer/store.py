@@ -28,6 +28,11 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "scan_interval_hours": 6,
     "auto_scan": True,
     **SCORING_DEFAULTS,
+    # Google Flights via SerpApi (only used when SERPAPI_KEY is set)
+    "google_enabled": True,
+    "google_monthly_budget": 200,   # automatic checks stop here; the free plan has 250
+    "google_check_hours": 24,       # re-check each trip at most this often
+    "google_insights": True,        # 1 extra search per trip for Google's typical price range
 }
 
 SCHEMA = """
@@ -53,7 +58,10 @@ CREATE TABLE IF NOT EXISTS offers (
   under_budget INTEGER NOT NULL DEFAULT 0, interesting INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'new', active INTEGER NOT NULL DEFAULT 1,
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
-  live_price REAL, live_currency TEXT, live_summary TEXT, live_checked_at TEXT);
+  live_price REAL, live_currency TEXT, live_summary TEXT, live_checked_at TEXT,
+  google_level TEXT, google_low REAL, google_high REAL, google_checked_at TEXT);
+CREATE TABLE IF NOT EXISTS api_usage (
+  day TEXT NOT NULL, provider TEXT NOT NULL, searches INTEGER NOT NULL, PRIMARY KEY (day, provider));
 CREATE INDEX IF NOT EXISTS offers_scope ON offers (scope, active);
 CREATE TABLE IF NOT EXISTS scans (
   id INTEGER PRIMARY KEY, scope TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
@@ -83,6 +91,11 @@ class Store:
             if self.path != ":memory:":
                 self.db.execute("PRAGMA journal_mode=WAL")
             self.db.executescript(SCHEMA)
+            cols = {r[1] for r in self.db.execute("PRAGMA table_info(offers)")}
+            for col, kind in (("google_level", "TEXT"), ("google_low", "REAL"), ("google_high", "REAL"),
+                              ("google_checked_at", "TEXT")):
+                if col not in cols:  # databases made before Google support
+                    self.db.execute(f"ALTER TABLE offers ADD COLUMN {col} {kind}")
             self.db.commit()
 
     def close(self) -> None:
@@ -151,14 +164,14 @@ class Store:
             self.db.execute(f"UPDATE watches SET {', '.join(f'{f}=?' for f in WATCH_FIELDS)} WHERE id=?",
                             [*self._watch_values(w), wid])
             # Criteria changed: old offers may no longer fit; the next scan rebuilds them.
-            self.db.execute("DELETE FROM offers WHERE scope=?", (f"watch:{wid}",))
+            self.db.execute("DELETE FROM offers WHERE watch_id=?", (wid,))
             self.db.commit()
         return self.watch(wid)
 
     def delete_watch(self, wid: int) -> bool:
         with self.lock:
             n = self.db.execute("DELETE FROM watches WHERE id=?", (wid,)).rowcount
-            self.db.execute("DELETE FROM offers WHERE scope=?", (f"watch:{wid}",))
+            self.db.execute("DELETE FROM offers WHERE watch_id=?", (wid,))
             self.db.commit()
         return n > 0
 
@@ -214,6 +227,9 @@ class Store:
                 baseline=s.baseline, discount=s.discount, samples=s.samples, grade=s.grade, new_low=int(s.new_low),
                 under_budget=int(under_budget), interesting=int(interesting), status=status, active=1,
                 first_seen=now, last_seen=now)
+            if "google_level" in f.extra or "google_low" in f.extra:
+                values.update(google_level=f.extra.get("google_level"), google_low=f.extra.get("google_low"),
+                              google_high=f.extra.get("google_high"), google_checked_at=now)
             cols = list(values)
             update = ", ".join(f"{c}=excluded.{c}" for c in cols if c not in ("key", "first_seen"))
             self.db.execute(f"INSERT INTO offers ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) "
@@ -240,10 +256,16 @@ class Store:
         rows = self._rows("SELECT * FROM offers WHERE id=?", (oid,))
         return rows[0] if rows else None
 
-    def offers(self, *, scope: str | None = None, scope_like: str | None = None, interesting: bool | None = None,
+    def offers(self, *, scope: str | None = None, scope_like: str | None = None, watch_id: int | None = None,
+               watches_only: bool = False, interesting: bool | None = None,
                include_dismissed: bool = False, route: str | None = None, month: str | None = None,
                max_price: float | None = None, order: str = "price", limit: int = 500) -> list[dict[str, Any]]:
         where, args = ["active=1"], []
+        if watch_id is not None:
+            where.append("watch_id=?")
+            args.append(watch_id)
+        if watches_only:
+            where.append("watch_id IS NOT NULL")
         if scope:
             where.append("scope=?")
             args.append(scope)
@@ -296,17 +318,49 @@ class Store:
             self.db.commit()
         return n > 0
 
-    def mark_all_seen(self, scope_like: str = "%") -> int:
+    def mark_all_seen(self, kind: str = "all") -> int:
+        cond = {"discover": "AND scope='discover'", "watch": "AND watch_id IS NOT NULL"}.get(kind, "")
         with self.lock:
-            n = self.db.execute("UPDATE offers SET status='seen' WHERE status='new' AND scope LIKE ?",
-                                (scope_like,)).rowcount
+            n = self.db.execute(f"UPDATE offers SET status='seen' WHERE status='new' {cond}").rowcount
             self.db.commit()
         return n
 
-    def set_live(self, oid: int, price: float | None, currency: str | None, summary: str) -> None:
+    def set_live(self, oid: int, price: float | None, currency: str | None, summary: str,
+                 google: dict[str, Any] | None = None) -> None:
         with self.lock:
             self.db.execute("UPDATE offers SET live_price=?, live_currency=?, live_summary=?, live_checked_at=? "
                             "WHERE id=?", (price, currency, summary, _now(), oid))
+            if google:
+                self.db.execute("UPDATE offers SET google_level=?, google_low=?, google_high=?, "
+                                "google_checked_at=? WHERE id=?",
+                                (google.get("level"), google.get("low"), google.get("high"), _now(), oid))
+            self.db.commit()
+
+    # --- API usage (SerpApi's monthly allowance) ------------------------------------------
+
+    def add_usage(self, provider: str, searches: int, day: date) -> None:
+        if searches <= 0:
+            return
+        with self.lock:
+            self.db.execute("INSERT INTO api_usage VALUES (?,?,?) ON CONFLICT(day, provider) "
+                            "DO UPDATE SET searches=searches+excluded.searches", (day.isoformat(), provider, searches))
+            self.db.commit()
+
+    def usage(self, provider: str, day: date) -> dict[str, int]:
+        rows = self._rows("SELECT COALESCE(SUM(searches), 0) AS month, "
+                          "COALESCE(SUM(CASE WHEN day=? THEN searches END), 0) AS today "
+                          "FROM api_usage WHERE provider=? AND substr(day, 1, 7)=?",
+                          (day.isoformat(), provider, day.isoformat()[:7]))
+        return {"month": int(rows[0]["month"]), "today": int(rows[0]["today"])}
+
+    def get_kv(self, key: str) -> Any:
+        rows = self._rows("SELECT value FROM kv WHERE key=?", (key,))
+        return json.loads(rows[0]["value"]) if rows else None
+
+    def put_kv(self, key: str, value: Any) -> None:
+        with self.lock:
+            self.db.execute("INSERT INTO kv(key, value) VALUES(?, ?) "
+                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, json.dumps(value)))
             self.db.commit()
 
     def counts(self) -> dict[str, Any]:

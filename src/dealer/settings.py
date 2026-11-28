@@ -40,6 +40,10 @@ def travelpayouts_market() -> str | None:
     return os.environ.get("TRAVELPAYOUTS_MARKET") or None
 
 
+def serpapi_key() -> str | None:
+    return os.environ.get("SERPAPI_KEY") or None
+
+
 def duffel_token() -> str | None:
     return os.environ.get("DUFFEL_TOKEN") or None
 

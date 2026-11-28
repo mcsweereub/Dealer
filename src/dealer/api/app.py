@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from importlib.metadata import version
@@ -14,8 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import APP_ID, places, settings
+from ..google_checks import GoogleChecker
 from ..hubcontract import HubGuard
 from ..providers.base import FareProvider, LivePricer, ProviderError
+from ..providers.serpapi import SerpApiGoogleFlights
 from ..scanner import ScanJobs, Scanner
 from ..store import SETTINGS_DEFAULTS, Store
 
@@ -82,6 +85,10 @@ class SettingsIn(BaseModel):
     great_discount: float | None = Field(default=None, gt=0, lt=1)
     min_samples: int | None = Field(default=None, ge=2, le=100)
     lookback_days: int | None = Field(default=None, ge=7, le=365)
+    google_enabled: bool | None = None
+    google_monthly_budget: int | None = Field(default=None, ge=0, le=100000)
+    google_check_hours: float | None = Field(default=None, ge=1, le=24 * 31)
+    google_insights: bool | None = None
 
 
 class ScanIn(BaseModel):
@@ -103,9 +110,27 @@ def _decorate(o: dict[str, Any]) -> dict[str, Any]:
     return o
 
 
-def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None, token: str | None = None,
+def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None,
+               google: SerpApiGoogleFlights | None = None, token: str | None = None,
                static_dir: Path | None = None, auto_scan: bool = True) -> CORSMiddleware:
-    scanner = Scanner(store, provider)
+    scanner = Scanner(store, provider, google=google)
+    account_cache: dict[str, Any] = {}
+
+    def google_status() -> dict[str, Any] | None:
+        if not google:
+            return None
+        out = GoogleChecker(store, google).budget()
+        # SerpApi's own count (free to ask); refreshed at most every 10 minutes.
+        now = time.monotonic()
+        if now - account_cache.get('at', -1e9) > 600:
+            try:
+                acct = google.account()
+                account_cache.update(at=now, left=acct.get('total_searches_left', acct.get('plan_searches_left')),
+                                     per_month=acct.get('searches_per_month'))
+            except ProviderError:
+                account_cache.update(at=now, left=None, per_month=None)
+        out['account_left'], out['account_per_month'] = account_cache.get('left'), account_cache.get('per_month')
+        return out
     jobs = ScanJobs(scanner, auto=auto_scan)
 
     @asynccontextmanager
@@ -126,8 +151,10 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         """Which sources are active; reports whether keys are set, never their values."""
         return {
             "provider": provider.name, "demo": provider.name == "demo", "cached_prices": provider.cached,
-            "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token())},
-            "live_check": live is not None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
+            "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token()),
+                     "serpapi": bool(settings.serpapi_key())},
+            "google": google_status(),
+            "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
             "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),
         }
 
@@ -137,9 +164,8 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     def deals(kind: Literal["all", "discover", "watch"] = "all", watch_id: int | None = None,
               region: str | None = None, month: str | None = None, max_price: float | None = None,
               sort: Literal["score", "price", "date", "recent"] = "score", limit: int = 300) -> dict[str, Any]:
-        scope = f"watch:{watch_id}" if watch_id else ("discover" if kind == "discover" else None)
-        like = "watch:%" if kind == "watch" and not watch_id else None
-        rows = store.offers(scope=scope, scope_like=like, interesting=True, month=month, max_price=max_price,
+        rows = store.offers(scope="discover" if kind == "discover" else None, watch_id=watch_id,
+                            watches_only=kind == "watch", interesting=True, month=month, max_price=max_price,
                             order=sort, limit=min(limit, 1000))
         rows = [_decorate(r) for r in rows]
         if region:
@@ -161,9 +187,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                month: str | None = None, sort: Literal["score", "price", "date", "recent"] = "date",
                limit: int = 500) -> dict[str, Any]:
         """All current fares for a route/scope (e.g. other dates on the same route)."""
-        if watch_id:
-            scope = f"watch:{watch_id}"
-        rows = store.offers(scope=scope, route=route, month=month, order=sort, include_dismissed=True,
+        rows = store.offers(scope=scope, watch_id=watch_id, route=route, month=month, order=sort, include_dismissed=True,
                             limit=min(limit, 2000))
         return {"offers": [_decorate(r) for r in rows]}
 
@@ -186,8 +210,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     @app.post("/api/deals/mark-seen")
     def mark_seen(body: dict[str, str] | None = None) -> dict[str, Any]:
         kind = (body or {}).get("kind", "all")
-        like = {"discover": "discover", "watch": "watch:%"}.get(kind, "%")
-        return {"updated": store.mark_all_seen(like)}
+        return {"updated": store.mark_all_seen(kind)}
 
     @app.post("/api/offers/{oid}/live")
     def live_check(oid: int) -> dict[str, Any]:

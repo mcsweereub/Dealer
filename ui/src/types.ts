@@ -1,0 +1,140 @@
+// Mirrors the API's JSON. Treat optional-looking fields as possibly null.
+
+export type Grade = "great" | "good" | null;
+
+export interface Offer {
+  id: number;
+  scope: string;
+  watch_id: number | null;
+  route: string;
+  origin: string;
+  destination: string;
+  origin_airport: string;
+  destination_airport: string;
+  depart_date: string;
+  return_date: string | null;
+  nights: number | null;
+  price: number;
+  prev_price: number | null;
+  low_price: number | null;
+  currency: string;
+  airline: string | null;
+  flight_number: string | null;
+  transfers: number | null;
+  return_transfers: number | null;
+  duration_min: number | null;
+  link: string | null;
+  source: string;
+  baseline: number | null;
+  discount: number | null;
+  samples: number | null;
+  grade: Grade;
+  new_low: number;
+  under_budget: number;
+  interesting: number;
+  status: "new" | "seen" | "dismissed";
+  first_seen: string;
+  last_seen: string;
+  live_price: number | null;
+  live_currency: string | null;
+  live_summary: string | null;
+  live_checked_at: string | null;
+  destination_name: string;
+  country: string;
+  region: string;
+  destination_airport_name: string;
+  origin_airport_name: string;
+  options?: number;
+}
+
+export interface WatchInput {
+  name: string;
+  origins: string[];
+  destinations: string[];
+  depart_from: string;
+  depart_to: string;
+  return_by: string | null;
+  trip: "return" | "oneway";
+  min_nights: number | null;
+  max_nights: number | null;
+  max_price: number | null;
+  direct_only: boolean;
+  enabled: boolean;
+  notes: string;
+}
+
+export interface Watch extends WatchInput {
+  id: number;
+  created_at: string;
+  best_price: number | null;
+  offers: number;
+  deals: number;
+  unread: number;
+  destination_names: string[];
+  expired: boolean;
+}
+
+export interface ScanState {
+  status: "idle" | "running" | "ok" | "partial" | "error";
+  scope?: string;
+  done?: number;
+  total?: number;
+  message?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
+export interface ScanRow {
+  id: number;
+  scope: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  queries: number;
+  fares: number;
+  deals: number;
+  errors: number;
+  message: string | null;
+}
+
+export interface Counts {
+  deals: number;
+  unread: number;
+  offers: number;
+}
+
+export interface Status {
+  provider: string;
+  demo: boolean;
+  cached_prices: boolean;
+  keys: { travelpayouts: boolean; duffel: boolean };
+  live_check: boolean;
+  scan: ScanState;
+  next_scan: string | null;
+  last_scan: ScanRow | null;
+  recent_scans: ScanRow[];
+  counts: { discover: Counts; watch: Counts };
+}
+
+export interface Settings {
+  origins: string[];
+  discover_months: number;
+  discover_trip: "return" | "oneway";
+  discover_min_nights: number | null;
+  discover_max_nights: number | null;
+  discover_max_price: number | null;
+  discover_direct_only: boolean;
+  scan_interval_hours: number;
+  auto_scan: boolean;
+  good_discount: number;
+  great_discount: number;
+  min_samples: number;
+  lookback_days: number;
+}
+
+export interface Place {
+  code: string;
+  name: string;
+  country: string;
+  region: string;
+}

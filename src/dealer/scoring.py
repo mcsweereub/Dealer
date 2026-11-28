@@ -1,0 +1,54 @@
+"""What makes a fare a deal: it is well below what this route usually costs.
+
+History is one row per (route, depart date, return date, day observed), keeping that day's
+lowest price, so a fare that sits in the cache for a week doesn't drag the typical price down
+by being counted every scan. The baseline is the median over the lookback window, using only
+departures in the same month when there are enough of them (seasons differ a lot), else all.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from statistics import median
+from typing import Any
+
+DEFAULTS: dict[str, Any] = {
+    "good_discount": 0.25,   # >= 25% under typical -> "good"
+    "great_discount": 0.40,  # >= 40% under typical -> "great"
+    "min_samples": 6,        # fewer observations than this -> no verdict yet
+    "lookback_days": 60,
+}
+
+
+@dataclass(frozen=True)
+class Score:
+    baseline: float | None
+    discount: float | None   # 0.3 = 30% below baseline; negative = above
+    samples: int
+    grade: str | None        # "great" | "good" | None
+    new_low: bool
+
+
+HistoryRow = tuple[date, date, float]  # (depart_date, observed_on, price)
+
+
+def score_price(price: float, depart: date, history: list[HistoryRow], today: date,
+                cfg: dict[str, Any] | None = None) -> Score:
+    c = {**DEFAULTS, **(cfg or {})}
+    min_n = int(c["min_samples"])
+    same_month = [p for d, _, p in history if (d.year, d.month) == (depart.year, depart.month)]
+    pool = same_month if len(same_month) >= min_n else [p for _, _, p in history]
+    if len(pool) < min_n:
+        return Score(None, None, len(pool), None, False)
+    baseline = float(median(pool))
+    discount = 1 - price / baseline if baseline > 0 else None
+    grade = None
+    if discount is not None:
+        if discount >= c["great_discount"]:
+            grade = "great"
+        elif discount >= c["good_discount"]:
+            grade = "good"
+    earlier = [p for _, seen, p in history if seen < today]
+    new_low = len(earlier) >= min_n and price < min(earlier)
+    return Score(round(baseline, 2), None if discount is None else round(discount, 4), len(pool), grade, new_low)

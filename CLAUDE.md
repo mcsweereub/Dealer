@@ -1,0 +1,29 @@
+# Dealer
+
+Flight deal finder for trips out of London. It is one module of the user's planned central hub (see
+../TheInformantGUI/CLAUDE.md for the hub design: pywebview + React + FastAPI, hub contract v1).
+It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `DealerModule`).
+
+## Rules
+- Keep `hubcontract.py` identical in behaviour to TheInformantGUI's copy, with no dealer imports:
+  it moves into a shared hub-kit package later.
+- UI styles stay scoped under `.dlr` and use `--dlr-*` variables. No global CSS, and no router that
+  touches the URL (the hub owns it).
+- Providers return the common `Fare` shape; the scanner/store never see provider field names.
+  Travelpayouts v3 field names are unverified (docs 403'd): keep parsing tolerant of v1/v2 names.
+- No scraping of Google Flights/Skyscanner, and never book anything. Links only open a search.
+- Travelpayouts prices are cached/indicative: label them as such, offer the Duffel live check.
+- Demo data must always be labelled as demo in the UI.
+- API reports whether keys are set, never their values.
+
+## Checks
+- `uv run pytest`, `uv run ruff check src tests`; UI: `cd ui; npm run build` (runs tsc).
+  Node is at `C:\Program Files\nodejs` (on the PowerShell PATH, not Git Bash).
+- Smoke test: `uv run dealer-api --port 8799 --db <scratch>.sqlite3 --no-auto-scan`, then
+  POST /api/scan and GET /api/explore, /api/deals. Don't scan against the user's .dealer_data
+  with a real token without asking: it spends their API quota.
+
+## Ideas not built yet
+- Notifications (Windows toast / email / hub notification) for new great deals and watch hits.
+- Per-airline low-fare calendars (Ryanair/easyJet/Wizz) as extra providers.
+- Deal feeds (Secret Flying RSS) as a second signal.

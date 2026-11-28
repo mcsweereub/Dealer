@@ -1,0 +1,285 @@
+"""Dealer's local API (hub backend contract v1: loopback only, /health open, token on the rest)."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .. import APP_ID, places, settings
+from ..hubcontract import HubGuard
+from ..providers.base import FareProvider, LivePricer, ProviderError
+from ..scanner import ScanJobs, Scanner
+from ..store import SETTINGS_DEFAULTS, Store
+
+
+def iata_list(v: list[str]) -> list[str]:
+    out: list[str] = []
+    for c in v:
+        c = c.strip().upper()
+        if len(c) != 3 or not c.isalpha():
+            raise ValueError(f"'{c}' is not a 3-letter IATA code")
+        if c not in out:
+            out.append(c)
+    return out
+
+
+class WatchIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    origins: list[str] = Field(default_factory=lambda: ["LON"])
+    destinations: list[str] = Field(default_factory=list, description="IATA codes; empty = anywhere")
+    depart_from: date
+    depart_to: date
+    return_by: date | None = None
+    trip: Literal["return", "oneway"] = "return"
+    min_nights: int | None = Field(default=None, ge=0, le=90)
+    max_nights: int | None = Field(default=None, ge=0, le=90)
+    max_price: float | None = Field(default=None, gt=0)
+    direct_only: bool = False
+    enabled: bool = True
+    notes: str = Field(default="", max_length=500)
+
+    @field_validator("origins", "destinations")
+    @classmethod
+    def _codes(cls, v: list[str]) -> list[str]:
+        return iata_list(v)
+
+    @model_validator(mode="after")
+    def _window(self) -> WatchIn:
+        if self.depart_to < self.depart_from:
+            raise ValueError("depart_to is before depart_from")
+        if (self.depart_to - self.depart_from).days > 366:
+            raise ValueError("the departure window can be at most a year")
+        if self.return_by and self.return_by < self.depart_from:
+            raise ValueError("return_by is before depart_from")
+        if self.min_nights is not None and self.max_nights is not None and self.min_nights > self.max_nights:
+            raise ValueError("min_nights is more than max_nights")
+        if not self.origins:
+            self.origins = ["LON"]
+        if len(self.destinations) * len(self.origins) > 12:
+            raise ValueError("at most 12 origin x destination pairs per watch (split it into several)")
+        return self
+
+
+class SettingsIn(BaseModel):
+    origins: list[str] | None = None
+    discover_months: int | None = Field(default=None, ge=1, le=12)
+    discover_trip: Literal["return", "oneway"] | None = None
+    discover_min_nights: int | None = Field(default=None, ge=0, le=60)
+    discover_max_nights: int | None = Field(default=None, ge=0, le=90)
+    discover_max_price: float | None = Field(default=None, ge=0)
+    discover_direct_only: bool | None = None
+    scan_interval_hours: float | None = Field(default=None, ge=1, le=168)
+    auto_scan: bool | None = None
+    good_discount: float | None = Field(default=None, gt=0, lt=1)
+    great_discount: float | None = Field(default=None, gt=0, lt=1)
+    min_samples: int | None = Field(default=None, ge=2, le=100)
+    lookback_days: int | None = Field(default=None, ge=7, le=365)
+
+
+class ScanIn(BaseModel):
+    scope: str = "all"   # all | discover | watches | watch:<id>
+
+    @field_validator("scope")
+    @classmethod
+    def _scope(cls, v: str) -> str:
+        if v in ("all", "discover", "watches") or (v.startswith("watch:") and v[6:].isdigit()):
+            return v
+        raise ValueError("scope must be all, discover, watches or watch:<id>")
+
+
+def _decorate(o: dict[str, Any]) -> dict[str, Any]:
+    d = places.describe(o["destination"])
+    o["destination_name"], o["country"], o["region"] = d["name"], d["country"], d["region"]
+    o["destination_airport_name"] = places.describe(o["destination_airport"])["name"]
+    o["origin_airport_name"] = places.describe(o["origin_airport"])["name"]
+    return o
+
+
+def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None, token: str | None = None,
+               static_dir: Path | None = None, auto_scan: bool = True) -> CORSMiddleware:
+    scanner = Scanner(store, provider)
+    jobs = ScanJobs(scanner, auto=auto_scan)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        jobs.shutdown()
+
+    app = FastAPI(title="Dealer API", version=version("dealer"), lifespan=lifespan)
+    app.state.jobs = jobs
+    app.state.store = store
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"status": "ok", "app": APP_ID, "version": app.version}
+
+    @app.get("/api/status")
+    def status() -> dict[str, Any]:
+        """Which sources are active; reports whether keys are set, never their values."""
+        return {
+            "provider": provider.name, "demo": provider.name == "demo", "cached_prices": provider.cached,
+            "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token())},
+            "live_check": live is not None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
+            "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),
+        }
+
+    # --- deals & offers -------------------------------------------------------------------
+
+    @app.get("/api/deals")
+    def deals(kind: Literal["all", "discover", "watch"] = "all", watch_id: int | None = None,
+              region: str | None = None, month: str | None = None, max_price: float | None = None,
+              sort: Literal["score", "price", "date", "recent"] = "score", limit: int = 300) -> dict[str, Any]:
+        scope = f"watch:{watch_id}" if watch_id else ("discover" if kind == "discover" else None)
+        like = "watch:%" if kind == "watch" and not watch_id else None
+        rows = store.offers(scope=scope, scope_like=like, interesting=True, month=month, max_price=max_price,
+                            order=sort, limit=min(limit, 1000))
+        rows = [_decorate(r) for r in rows]
+        if region:
+            rows = [r for r in rows if r["region"] == region]
+        return {"deals": rows}
+
+    @app.get("/api/explore")
+    def explore(month: str | None = None, max_price: float | None = None, region: str | None = None,
+                min_nights: int | None = None, max_nights: int | None = None) -> dict[str, Any]:
+        """The cheapest current fare to each destination from the discovery sweep."""
+        rows = [_decorate(r) for r in store.cheapest_per_destination("discover", month, max_price, min_nights,
+                                                                      max_nights)]
+        if region:
+            rows = [r for r in rows if r["region"] == region]
+        return {"destinations": rows}
+
+    @app.get("/api/offers")
+    def offers(route: str | None = None, scope: str | None = None, watch_id: int | None = None,
+               month: str | None = None, sort: Literal["score", "price", "date", "recent"] = "date",
+               limit: int = 500) -> dict[str, Any]:
+        """All current fares for a route/scope (e.g. other dates on the same route)."""
+        if watch_id:
+            scope = f"watch:{watch_id}"
+        rows = store.offers(scope=scope, route=route, month=month, order=sort, include_dismissed=True,
+                            limit=min(limit, 2000))
+        return {"offers": [_decorate(r) for r in rows]}
+
+    @app.get("/api/offers/{oid}")
+    def offer(oid: int) -> dict[str, Any]:
+        o = store.offer(oid)
+        if not o:
+            raise HTTPException(404, "no such offer")
+        return {"offer": _decorate(o)}
+
+    @app.post("/api/offers/{oid}/status")
+    def set_status(oid: int, body: dict[str, str]) -> dict[str, Any]:
+        st = body.get("status")
+        if st not in ("new", "seen", "dismissed"):
+            raise HTTPException(422, "status must be new, seen or dismissed")
+        if not store.set_status(oid, st):
+            raise HTTPException(404, "no such offer")
+        return {"ok": True}
+
+    @app.post("/api/deals/mark-seen")
+    def mark_seen(body: dict[str, str] | None = None) -> dict[str, Any]:
+        kind = (body or {}).get("kind", "all")
+        like = {"discover": "discover", "watch": "watch:%"}.get(kind, "%")
+        return {"updated": store.mark_all_seen(like)}
+
+    @app.post("/api/offers/{oid}/live")
+    def live_check(oid: int) -> dict[str, Any]:
+        if live is None:
+            raise HTTPException(409, "Live checks need DUFFEL_TOKEN in .env")
+        try:
+            return {"offer": _decorate(scanner.check_live(live, oid))}
+        except KeyError:
+            raise HTTPException(404, "no such offer") from None
+        except ProviderError as e:
+            raise HTTPException(502, str(e)) from e
+
+    @app.get("/api/history")
+    def history(route: str, days: int = 90) -> dict[str, Any]:
+        since = date.today() - timedelta(days=min(days, 400))
+        return {"route": route, "daily": store.history_daily(route, since)}
+
+    # --- watches --------------------------------------------------------------------------
+
+    @app.get("/api/watches")
+    def watches() -> dict[str, Any]:
+        summ = store.watch_summaries()
+        out = []
+        for w in store.watches():
+            s = summ.get(w["id"]) or {}
+            w["best_price"], w["offers"] = s.get("best"), int(s.get("offers") or 0)
+            w["deals"], w["unread"] = int(s.get("deals") or 0), int(s.get("unread") or 0)
+            w["destination_names"] = [places.describe(c)["name"] for c in w["destinations"]]
+            w["expired"] = date.fromisoformat(w["depart_to"]) <= date.today()
+            out.append(w)
+        return {"watches": out}
+
+    @app.post("/api/watches", status_code=201)
+    def create_watch(body: WatchIn) -> dict[str, Any]:
+        return {"watch": store.create_watch(body.model_dump(mode="json"))}
+
+    @app.put("/api/watches/{wid}")
+    def update_watch(wid: int, body: WatchIn) -> dict[str, Any]:
+        if not store.watch(wid):
+            raise HTTPException(404, "no such watch")
+        return {"watch": store.update_watch(wid, body.model_dump(mode="json"))}
+
+    @app.delete("/api/watches/{wid}")
+    def delete_watch(wid: int) -> dict[str, Any]:
+        if not store.delete_watch(wid):
+            raise HTTPException(404, "no such watch")
+        return {"ok": True}
+
+    # --- scans & settings -----------------------------------------------------------------
+
+    @app.post("/api/scan", status_code=202)
+    def scan(body: ScanIn | None = None) -> dict[str, Any]:
+        try:
+            return {"scan": jobs.start((body or ScanIn()).scope)}
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @app.get("/api/scan")
+    def scan_state() -> dict[str, Any]:
+        return {"scan": jobs.snapshot()}
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        return {"settings": store.get_settings(), "defaults": SETTINGS_DEFAULTS}
+
+    @app.put("/api/settings")
+    def put_settings(body: SettingsIn) -> dict[str, Any]:
+        nullable = {"discover_max_price", "discover_min_nights", "discover_max_nights"}
+        changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in nullable}
+        if "origins" in changes:
+            try:
+                changes["origins"] = iata_list(changes["origins"] or ["LON"])
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
+        merged = {**store.get_settings(), **changes}
+        if merged["great_discount"] < merged["good_discount"]:
+            raise HTTPException(422, "great_discount must be at least good_discount")
+        return {"settings": store.put_settings(changes)}
+
+    @app.get("/api/places")
+    def find_places(q: str = "") -> dict[str, Any]:
+        return {"places": places.search(q), "regions": places.REGIONS, "london": places.LONDON_AIRPORTS}
+
+    # --- the built UI (standalone mode) ---------------------------------------------------
+
+    # The page shell and assets hold no data and must load before the UI can send the token.
+    if static_dir and (static_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
+    guarded = HubGuard(app, token=token, open_paths=frozenset({"/", "/index.html", "/favicon.svg"}),
+                       open_prefixes=("/assets/",))
+    # In the hub (and the Vite dev server) the UI comes from another loopback port; CORS sits
+    # outside the guard so preflights (which never carry the token) are answered.
+    return CORSMiddleware(guarded, allow_origin_regex=r"^http://(localhost|127\.0\.0\.1):\d+$",
+                          allow_methods=["GET", "POST", "PUT", "DELETE"],
+                          allow_headers=["X-Hub-Token", "Content-Type"])

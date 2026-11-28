@@ -1,0 +1,289 @@
+"""Scans: turn settings + watches into provider queries, then record, score and store the fares.
+
+- discover: LON -> anywhere, each month for the next N months; ranks every destination.
+- watches:  your own trips: destinations (or anywhere), a date window, nights, a budget.
+
+Every fare seen also feeds the route's price history, so watches and discovery sharpen each
+other's sense of what "typical" is.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from .places import LONDON_AIRPORTS
+from .providers.base import Fare, FareProvider, FareQuery, LivePricer, ProviderError
+from .scoring import score_price
+from .store import Store, route_key
+
+Progress = Callable[[str], None]
+
+
+def months_between(start: date, end: date) -> list[str]:
+    out, y, m = [], start.year, start.month
+    while (y, m) <= (end.year, end.month):
+        out.append(f"{y:04d}-{m:02d}")
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def add_months(d: date, n: int) -> date:
+    y, m = divmod(d.month - 1 + n, 12)
+    return date(d.year + y, m + 1, 1)
+
+
+@dataclass
+class Planned:
+    scope: str
+    watch_id: int | None
+    queries: list[FareQuery]
+    accept: Callable[[Fare], bool]
+    under_budget: Callable[[Fare], bool] = lambda f: False
+
+
+def plan_discover(cfg: dict[str, Any], today: date) -> Planned:
+    oneway = cfg["discover_trip"] == "oneway"
+    months = months_between(today, add_months(today, max(1, int(cfg["discover_months"])) - 1))
+    queries = [FareQuery(origin=o, depart=m, one_way=oneway, direct=bool(cfg["discover_direct_only"]))
+               for o in cfg["origins"] or ["LON"] for m in months]
+    lo, hi, cap = cfg["discover_min_nights"], cfg["discover_max_nights"], cfg["discover_max_price"]
+
+    def accept(f: Fare) -> bool:
+        if f.depart_date <= today or f.one_way != oneway:
+            return False
+        if not oneway and ((lo is not None and f.nights < lo) or (hi is not None and f.nights > hi)):
+            return False
+        return cap is None or f.price <= cap
+
+    return Planned("discover", None, queries, accept)
+
+
+def plan_watch(w: dict[str, Any], today: date) -> Planned | None:
+    start = max(date.fromisoformat(w["depart_from"]), today + timedelta(days=1))
+    end = date.fromisoformat(w["depart_to"])
+    if end < start:
+        return None  # the window has passed
+    oneway = w["trip"] == "oneway"
+    origins = w["origins"] or ["LON"]
+    dests = w["destinations"] or [None]
+    queries = [FareQuery(origin=o, destination=d, depart=m, one_way=oneway, direct=bool(w["direct_only"]))
+               for o in origins for d in dests for m in months_between(start, end)]
+    airports = {o for o in origins if o in LONDON_AIRPORTS}
+    return_by = date.fromisoformat(w["return_by"]) if w.get("return_by") else None
+    lo, hi, cap = w.get("min_nights"), w.get("max_nights"), w.get("max_price")
+
+    def accept(f: Fare) -> bool:
+        if not (start <= f.depart_date <= end) or f.one_way != oneway:
+            return False
+        if airports and f.origin_airport not in airports:
+            return False
+        if not oneway:
+            if (lo is not None and f.nights < lo) or (hi is not None and f.nights > hi):
+                return False
+            if return_by and f.return_date > return_by:
+                return False
+        return not (w["direct_only"] and ((f.transfers or 0) > 0 or (f.return_transfers or 0) > 0))
+
+    return Planned(f"watch:{w['id']}", w["id"], queries, accept,
+                   under_budget=lambda f: cap is not None and f.price <= cap)
+
+
+@dataclass
+class ScanResult:
+    queries: int = 0
+    fares: int = 0
+    deals: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+class Scanner:
+    def __init__(self, store: Store, provider: FareProvider, *, today: Callable[[], date] = date.today,
+                 pause: float | None = None):
+        self.store = store
+        self.provider = provider
+        self.today = today
+        # Be polite to real APIs between calls; the demo provider needs no pause.
+        self.pause = pause if pause is not None else (0.0 if provider.name == "demo" else 0.3)
+
+    def plans(self, scope: str) -> list[Planned]:
+        cfg, today = self.store.get_settings(), self.today()
+        plans: list[Planned] = []
+        if scope in ("all", "discover"):
+            plans.append(plan_discover(cfg, today))
+        if scope in ("all", "watches") or scope.startswith("watch:"):
+            only = int(scope.split(":", 1)[1]) if scope.startswith("watch:") else None
+            for w in self.store.watches():
+                if (only is None and not w["enabled"]) or (only is not None and w["id"] != only):
+                    continue
+                if p := plan_watch(w, today):
+                    plans.append(p)
+        return plans
+
+    def run(self, scope: str = "all", progress: Progress | None = None,
+            counter: Callable[[int, int], None] | None = None, stop: threading.Event | None = None) -> ScanResult:
+        say = progress or (lambda _m: None)
+        cfg, today = self.store.get_settings(), self.today()
+        # Microseconds: offers last seen before this instant are stale, even if scans run back to back.
+        started = datetime.now().isoformat(timespec="microseconds")
+        plans = self.plans(scope)
+        total = sum(len(p.queries) for p in plans)
+        res = ScanResult()
+        done = 0
+        collected: list[tuple[Planned, list[Fare], bool]] = []
+        for p in plans:
+            fares: list[Fare] = []
+            clean = True
+            for q in p.queries:
+                if stop and stop.is_set():
+                    res.errors.append("stopped")
+                    clean = False
+                    break
+                say(f"{p.scope}: {q.origin} -> {q.destination or 'anywhere'}, {q.depart}")
+                try:
+                    fares.extend(f for f in self.provider.search(q) if p.accept(f))
+                except ProviderError as e:
+                    res.errors.append(str(e))
+                    clean = False
+                done += 1
+                res.queries += 1
+                if counter:
+                    counter(done, total)
+                if self.pause:
+                    time.sleep(self.pause)
+            collected.append((p, _cheapest_per_key(fares), clean))
+
+        say("Scoring against price history")
+        self.store.record_observations((f for _, fs, _ in collected for f in fs), today)
+        since = today - timedelta(days=int(cfg["lookback_days"]))
+        histories: dict[str, list] = {}
+        for p, fares, _ in collected:
+            for f in fares:
+                route = route_key(f.origin, f.destination, f.one_way)
+                if route not in histories:
+                    histories[route] = self.store.history(route, since)
+                s = score_price(f.price, f.depart_date, histories[route], today, cfg)
+                ub = p.under_budget(f)
+                self.store.upsert_offer(p.scope, p.watch_id, f, s, ub, started)
+                res.fares += 1
+                res.deals += bool(s.grade or ub)
+        self.store.commit()
+        # Offers not seen again in a scope whose searches all succeeded have gone.
+        for p, _, clean in collected:
+            if clean:
+                self.store.deactivate_stale(p.scope, started)
+        self.store.prune(today)
+        return res
+
+    def check_live(self, pricer: LivePricer, offer_id: int) -> dict[str, Any]:
+        o = self.store.offer(offer_id)
+        if not o:
+            raise KeyError(offer_id)
+        ret = date.fromisoformat(o["return_date"]) if o["return_date"] else None
+        live = pricer.cheapest(o["origin_airport"], o["destination_airport"], date.fromisoformat(o["depart_date"]),
+                               ret, max_connections=1 if (o["transfers"] or 0) <= 1 else 2)
+        if live:
+            self.store.set_live(offer_id, live.price, live.currency, live.summary)
+        else:
+            self.store.set_live(offer_id, None, None, "No live offers for these dates")
+        return self.store.offer(offer_id)  # type: ignore[return-value]
+
+
+def _cheapest_per_key(fares: list[Fare]) -> list[Fare]:
+    best: dict[tuple, Fare] = {}
+    for f in fares:
+        k = (f.origin_airport, f.destination_airport, f.depart_date, f.return_date)
+        if k not in best or f.price < best[k].price:
+            best[k] = f
+    return list(best.values())
+
+
+class ScanJobs:
+    """One scan at a time in a background thread, plus an optional timer that starts
+    a full scan every `scan_interval_hours` while the backend is running."""
+
+    def __init__(self, scanner: Scanner, *, auto: bool = True):
+        self.scanner = scanner
+        self.store = scanner.store
+        self.lock = threading.Lock()
+        self.state: dict[str, Any] = {"status": "idle"}
+        self.thread: threading.Thread | None = None
+        self.stop_event = threading.Event()
+        self.timer: threading.Thread | None = None
+        if auto:
+            self.timer = threading.Thread(target=self._tick_loop, daemon=True, name="dealer-scheduler")
+            self.timer.start()
+
+    def running(self) -> bool:
+        return self.thread is not None and self.thread.is_alive()
+
+    def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            return dict(self.state)
+
+    def start(self, scope: str = "all") -> dict[str, Any]:
+        with self.lock:
+            if self.thread is not None and self.thread.is_alive():
+                raise RuntimeError("A scan is already running")
+            self.state = {"status": "running", "scope": scope, "done": 0, "total": 0, "message": "Starting",
+                          "started_at": datetime.now().isoformat(timespec="seconds")}
+            self.thread = threading.Thread(target=self._run, args=(scope,), daemon=True, name="dealer-scan")
+            self.thread.start()
+            return dict(self.state)
+
+    def _set(self, **kw: Any) -> None:
+        with self.lock:
+            self.state.update(kw)
+
+    def _run(self, scope: str) -> None:
+        sid = self.store.start_scan(scope, self.state["started_at"])
+        try:
+            res = self.scanner.run(scope, progress=lambda m: self._set(message=m),
+                                   counter=lambda d, t: self._set(done=d, total=t), stop=self.stop_event)
+        except Exception as e:  # noqa: BLE001 - report any failure to the UI, keep the server up
+            self.store.finish_scan(sid, "error", message=f"{e.__class__.__name__}: {e}")
+            self._set(status="error", message=str(e), finished_at=datetime.now().isoformat(timespec="seconds"))
+            return
+        if res.errors and len(res.errors) >= max(res.queries, 1):
+            status, msg = "error", res.errors[0]
+        elif res.errors:
+            status, msg = "partial", f"{len(res.errors)} of {res.queries} searches failed: {res.errors[0]}"
+        else:
+            status, msg = "ok", f"{res.fares} fares, {res.deals} deals"
+        self.store.finish_scan(sid, status, queries=res.queries, fares=res.fares, deals=res.deals,
+                               errors=len(res.errors), message=msg)
+        self._set(status=status, message=msg, fares=res.fares, deals=res.deals,
+                  finished_at=datetime.now().isoformat(timespec="seconds"))
+
+    def next_auto_scan(self) -> str | None:
+        cfg = self.store.get_settings()
+        if not cfg["auto_scan"] or self.timer is None:
+            return None
+        last = self.store.last_finished_scan("all")
+        if not last:
+            return datetime.now().isoformat(timespec="seconds")
+        due = datetime.fromisoformat(last["started_at"]) + timedelta(hours=float(cfg["scan_interval_hours"]))
+        return due.isoformat(timespec="seconds")
+
+    def _tick_loop(self) -> None:
+        # Give the UI a moment to load before the first scan starts competing for the network.
+        if self.stop_event.wait(15):
+            return
+        while not self.stop_event.is_set():
+            due = self.next_auto_scan()
+            if due and datetime.fromisoformat(due) <= datetime.now() and not self.running():
+                try:
+                    self.start("all")
+                except RuntimeError:
+                    pass
+            if self.stop_event.wait(60):
+                return
+
+    def shutdown(self) -> None:
+        self.stop_event.set()
+        if self.thread:
+            self.thread.join(timeout=5)

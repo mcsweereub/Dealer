@@ -1,0 +1,32 @@
+"""`dealer-scan`: one scan from the command line, e.g. from Windows Task Scheduler, so deals are
+found even when the app isn't open."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime
+from pathlib import Path
+
+from . import providers, settings
+from .scanner import Scanner
+from .store import Store
+
+
+def scan_main() -> None:
+    ap = argparse.ArgumentParser(description="Run one Dealer scan and exit.")
+    ap.add_argument("--scope", default="all", help="all | discover | watches | watch:<id>")
+    ap.add_argument("--db", type=Path)
+    ap.add_argument("-q", "--quiet", action="store_true")
+    args = ap.parse_args()
+    settings.load_env()
+    store = Store(args.db or settings.default_db_path())
+    provider = providers.from_env()
+    started = datetime.now().isoformat(timespec="seconds")
+    sid = store.start_scan(args.scope, started)
+    res = Scanner(store, provider).run(args.scope, progress=None if args.quiet else print)
+    status = "error" if res.errors and len(res.errors) >= max(res.queries, 1) else "partial" if res.errors else "ok"
+    msg = f"{res.fares} fares, {res.deals} deals" + (f"; {len(res.errors)} errors: {res.errors[0]}" if res.errors else "")
+    store.finish_scan(sid, status, queries=res.queries, fares=res.fares, deals=res.deals, errors=len(res.errors),
+                      message=msg)
+    print(f"[{provider.name}] {status}: {msg}")
+    raise SystemExit(0 if status != "error" else 1)

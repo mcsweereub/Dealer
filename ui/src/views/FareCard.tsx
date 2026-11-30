@@ -121,6 +121,11 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             Google Flights price · checked {when(o.last_seen)}
           </span>
         )}
+        {o.source === "ryanair" && (
+          <span className="dlr-muted dlr-small dlr-push" title="Live fare from Ryanair's fare finder at the time of the scan">
+            Ryanair fare · checked {when(o.last_seen)}
+          </span>
+        )}
         {o.source === "travelpayouts" && (
           <span className="dlr-muted dlr-small dlr-push" title="Cached prices from recent Aviasales searches; confirm before booking">
             cached price · seen {when(o.last_seen)}

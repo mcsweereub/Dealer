@@ -54,9 +54,10 @@ class Planned:
 def plan_discover(cfg: dict[str, Any], today: date) -> Planned:
     oneway = cfg["discover_trip"] == "oneway"
     months = months_between(today, add_months(today, max(1, int(cfg["discover_months"])) - 1))
-    queries = [FareQuery(origin=o, depart=m, one_way=oneway, direct=bool(cfg["discover_direct_only"]))
-               for o in cfg["origins"] or ["LON"] for m in months]
     lo, hi, cap = cfg["discover_min_nights"], cfg["discover_max_nights"], cfg["discover_max_price"]
+    queries = [FareQuery(origin=o, depart=m, one_way=oneway, direct=bool(cfg["discover_direct_only"]),
+                         min_nights=lo, max_nights=hi)
+               for o in cfg["origins"] or ["LON"] for m in months]
 
     def accept(f: Fare) -> bool:
         if f.depart_date <= today or f.one_way != oneway:
@@ -76,7 +77,8 @@ def plan_watch(w: dict[str, Any], today: date) -> Planned | None:
     oneway = w["trip"] == "oneway"
     origins = w["origins"] or ["LON"]
     dests = w["destinations"] or [None]
-    queries = [FareQuery(origin=o, destination=d, depart=m, one_way=oneway, direct=bool(w["direct_only"]))
+    queries = [FareQuery(origin=o, destination=d, depart=m, one_way=oneway, direct=bool(w["direct_only"]),
+                         min_nights=w.get("min_nights"), max_nights=w.get("max_nights"))
                for o in origins for d in dests for m in months_between(start, end)]
     airports = {o for o in origins if o in LONDON_AIRPORTS}
     return_by = date.fromisoformat(w["return_by"]) if w.get("return_by") else None
@@ -118,9 +120,13 @@ class ScanResult:
 
 class Scanner:
     def __init__(self, store: Store, provider: FareProvider, *, today: Callable[[], date] = date.today,
-                 pause: float | None = None, google: SerpApiGoogleFlights | None = None):
+                 pause: float | None = None, google: SerpApiGoogleFlights | None = None,
+                 extras: list[Any] | None = None):
         self.store = store
         self.provider = provider
+        # Extra live sources searched alongside the main provider (e.g. RyanairFares), each with
+        # enabled(cfg) / supports(query, cfg) / search(query, cfg).
+        self.extras = list(extras or [])
         self.today = today
         self.google = GoogleChecker(store, google, today) if google else None
         # Be polite to real APIs between calls; the demo provider needs no pause.
@@ -165,6 +171,13 @@ class Scanner:
                 except ProviderError as e:
                     res.errors.append(str(e))
                     clean = False
+                for x in self.extras:
+                    if x.enabled(cfg) and x.supports(q, cfg):
+                        try:
+                            fares.extend(f for f in x.search(q, cfg) if p.accept(f))
+                        except ProviderError as e:
+                            res.errors.append(str(e))
+                            clean = False  # keep its earlier fares rather than dropping them
                 done += 1
                 res.queries += 1
                 if counter:

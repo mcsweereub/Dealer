@@ -26,7 +26,7 @@ def scan_main() -> None:
     provider = providers.from_env()
     started = datetime.now().isoformat(timespec="seconds")
     sid = store.start_scan(args.scope, started)
-    res = Scanner(store, provider, google=providers.google_from_env()).run(
+    res = Scanner(store, provider, google=providers.google_from_env(), extras=[providers.RyanairFares()]).run(
         args.scope, progress=None if args.quiet else print)
     status = "error" if res.errors and len(res.errors) >= max(res.queries, 1) else "partial" if res.errors else "ok"
     msg = res.summary() + (f"; {len(res.errors)} errors: {res.errors[0]}" if res.errors else "")

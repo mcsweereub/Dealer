@@ -18,7 +18,8 @@ as [TheInformantGUI](../TheInformantGUI).
 ```
 src/dealer/
   providers/      fare sources behind one Fare shape: travelpayouts (discovery + trips),
-                  serpapi (Google Flights), duffel (live check), demo (made-up fares, no key needed)
+                  ryanair (live fares, opt-in), serpapi (Google Flights), duffel (live check),
+                  demo (made-up fares, no key needed)
   google_checks.py  budgeted Google Flights checks of your trips (calendar + typical price range)
   feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
   mail.py         price-alert emails over IMAP (read-only) -> Spotted posts
@@ -72,6 +73,7 @@ uv run dealer-scan -q
 |---|---|---|---|
 | Travelpayouts / Aviasales Data API (`/aviasales/v3/prices_for_dates`) | discovery sweeps and watches | free token | **Cached** prices from searches people ran recently, so they're indicative: confirm before booking. One call covers "LON → anywhere, whole month". |
 | Google Flights via SerpApi (`google_flights_calendar`, `google_flights`) | your trips, and "Live price" | free plan: 250 searches/month | Optional. Real Google prices plus Google's typical price range and low/typical/high verdict. Budgeted, see below. |
+| Ryanair fare finder (`/api/farfnd/v4`, the endpoint behind ryanair.com's fare finder) | discovery and trips, from STN/LTN/LGW | free | **Opt-in** (Settings): unofficial, can change or be blocked. Live prices. One call per airport per month per scan, shared for 30 min; round trips return the ~25 cheapest per call. Shape checked 30 Nov 2026. |
 | Duffel offer requests | "Live price" when there's no SerpApi key | searching is free | Optional. Never books anything. |
 | Deal-site RSS (Fly4free, Secret Flying, any RSS/Atom URL) | Spotted | free | Posts by people who hunt error fares. One plain request per feed per hour, honest user agent; a feed that refuses (401/403/404) is retried after a day. Secret Flying may refuse automated readers. |
 | Your mailbox over IMAP (Google Flights alerts, Jack's Flight Club, Skyscanner) | Spotted | free | Optional, read-only. Uses an app password from `.env`. |

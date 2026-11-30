@@ -21,7 +21,8 @@ def build(db: Path | None = None, static: Path | None = None, token: str | None 
     store = Store(db or settings.default_db_path())
     return create_app(store, providers.from_env(), live=providers.live_pricer_from_env(google), google=google,
                       token=token, static_dir=static or settings.default_static_dir(), auto_scan=auto_scan,
-                      feeds=FeedPoller(store, mail=mail_from_env()), notifier=Notifier(store))
+                      feeds=FeedPoller(store, mail=mail_from_env()), notifier=Notifier(store),
+                      extras=[providers.RyanairFares()])
 
 
 def main() -> None:

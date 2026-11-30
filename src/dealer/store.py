@@ -38,6 +38,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "feed_urls": ["https://www.fly4free.com/feed/", "https://www.secretflying.com/feed/"],
     "feeds_interval_minutes": 60,
     "feeds_include_uk": True,       # also show "from the UK" posts that don't name London
+    # Ryanair fare finder (unofficial endpoint, opt-in): live fares from these airports
+    "ryanair_enabled": False,
+    "ryanair_airports": ["STN", "LTN", "LGW"],
     # Price-alert emails over IMAP (only used when ALERTS_IMAP_USER/PASSWORD are set)
     "mail_enabled": True,
     "mail_senders": ["noreply-travel@google.com", "jacksflightclub.com", "skyscanner", "secretflying.com"],

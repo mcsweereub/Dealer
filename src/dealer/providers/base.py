@@ -20,6 +20,8 @@ class FareQuery:
     one_way: bool = False
     direct: bool = False
     return_at: str | None = None     # YYYY-MM or YYYY-MM-DD (return trips only)
+    min_nights: int | None = None    # hints for providers that search by trip length (Ryanair)
+    max_nights: int | None = None
 
 
 @dataclass

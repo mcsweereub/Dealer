@@ -6,11 +6,12 @@ from .. import settings
 from .base import Fare, FareProvider, FareQuery, LiveOffer, LivePricer, ProviderError
 from .demo import DemoProvider
 from .duffel import DuffelPricer
+from .ryanair import RyanairFares
 from .serpapi import SerpApiGoogleFlights
 from .travelpayouts import TravelpayoutsProvider
 
 __all__ = ["Fare", "FareProvider", "FareQuery", "LiveOffer", "LivePricer", "ProviderError", "DemoProvider",
-           "DuffelPricer", "SerpApiGoogleFlights", "TravelpayoutsProvider", "from_env", "google_from_env",
+           "DuffelPricer", "RyanairFares", "SerpApiGoogleFlights", "TravelpayoutsProvider", "from_env", "google_from_env",
            "live_pricer_from_env"]
 
 

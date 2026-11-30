@@ -85,6 +85,21 @@ export function SettingsView({ shell }: { shell: Shell }) {
       <label className="dlr-field"><span>Departure airports (IATA, comma-separated; LON = all London)</span>
         <input value={s.origins.join(", ")} onChange={(e) => set("origins", e.target.value.split(/[,\s]+/).filter(Boolean))} /></label>
 
+      <h3 className="dlr-small">Ryanair fare finder</h3>
+      <p className="dlr-muted dlr-small">
+        Live Ryanair fares from the endpoint behind ryanair.com's own fare finder. It isn't an official API, so it's off
+        by default and may stop working without notice. Dealer asks once per airport per month per scan and reuses the
+        answer for 30 minutes.
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.ryanair_enabled} onChange={(e) => set("ryanair_enabled", e.target.checked)} /> Add Ryanair fares to scans
+        </label>
+        <label className="dlr-field"><span>From airports</span>
+          <input value={s.ryanair_airports.join(", ")}
+            onChange={(e) => set("ryanair_airports", e.target.value.split(/[,\s]+/).filter(Boolean))} /></label>
+      </div>
+
       <h2>Google Flights checks</h2>
       {st?.google ? (
         <p>

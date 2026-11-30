@@ -96,6 +96,8 @@ class SettingsIn(BaseModel):
     feed_urls: list[str] | None = Field(default=None, max_length=12)
     feeds_interval_minutes: int | None = Field(default=None, ge=15, le=24 * 60)
     feeds_include_uk: bool | None = None
+    ryanair_enabled: bool | None = None
+    ryanair_airports: list[str] | None = Field(default=None, max_length=6)
     mail_enabled: bool | None = None
     mail_senders: list[str] | None = Field(default=None, max_length=20)
     mail_lookback_days: int | None = Field(default=None, ge=1, le=60)
@@ -156,8 +158,9 @@ def _decorate(o: dict[str, Any]) -> dict[str, Any]:
 def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None,
                google: SerpApiGoogleFlights | None = None, token: str | None = None,
                static_dir: Path | None = None, auto_scan: bool = True,
-               feeds: FeedPoller | None = None, notifier: Notifier | None = None) -> CORSMiddleware:
-    scanner = Scanner(store, provider, google=google)
+               feeds: FeedPoller | None = None, notifier: Notifier | None = None,
+               extras: list[Any] | None = None) -> CORSMiddleware:
+    scanner = Scanner(store, provider, google=google, extras=extras)
     collect = notifier.collect if notifier else None
     feed_jobs = FeedJobs(feeds, auto=auto_scan, on_done=collect) if feeds else None
 
@@ -404,6 +407,11 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     def put_settings(body: SettingsIn) -> dict[str, Any]:
         nullable = {"discover_max_price", "discover_min_nights", "discover_max_nights"}
         changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in nullable}
+        if "ryanair_airports" in changes:
+            try:
+                changes["ryanair_airports"] = iata_list(changes["ryanair_airports"] or [])
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
         if "origins" in changes:
             try:
                 changes["origins"] = iata_list(changes["origins"] or ["LON"])

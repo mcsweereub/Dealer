@@ -146,6 +146,8 @@ export interface Settings {
   feed_urls: string[];
   feeds_interval_minutes: number;
   feeds_include_uk: boolean;
+  ryanair_enabled: boolean;
+  ryanair_airports: string[];
   mail_enabled: boolean;
   mail_senders: string[];
   mail_lookback_days: number;

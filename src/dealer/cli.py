@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import providers, settings
 from .feeds import FeedPoller
+from .mail import mail_from_env
 from .notify import Notifier
 from .scanner import Scanner
 from .store import Store
@@ -33,7 +34,7 @@ def scan_main() -> None:
                       message=msg)
     print(f"[{provider.name}] {status}: {msg}")
     if args.scope == "all":
-        poller = FeedPoller(store)
+        poller = FeedPoller(store, mail=mail_from_env())
         cfg = store.get_settings()
         if poller.due(cfg):
             run = poller.poll(cfg)

@@ -44,6 +44,11 @@ export function SettingsView({ shell }: { shell: Shell }) {
           {st?.keys.serpapi ? "Via SerpApi: checks your trips and powers Live price" : "Off"}
           <span className={`dlr-dot ${st?.keys.serpapi ? "ok" : ""}`} /> {st?.keys.serpapi ? "key set" : "SERPAPI_KEY not set (optional)"}
         </dd>
+        <dt>Alert emails</dt>
+        <dd>
+          {st?.keys.imap ? "Reads price-alert emails from your mailbox (read-only)" : "Off"}
+          <span className={`dlr-dot ${st?.keys.imap ? "ok" : ""}`} /> {st?.keys.imap ? "mailbox set" : "ALERTS_IMAP_USER / ALERTS_IMAP_PASSWORD not set (optional)"}
+        </dd>
         <dt>Live price checks</dt>
         <dd>
           {st?.live_source === "google" ? "Google Flights (1 search each)" : st?.live_source === "duffel" ? "Duffel" : "Off"}
@@ -131,6 +136,25 @@ export function SettingsView({ shell }: { shell: Shell }) {
       <label className="dlr-field"><span>Feed URLs (one per line)</span>
         <textarea rows={3} value={s.feed_urls.join("\n")}
           onChange={(e) => set("feed_urls", e.target.value.split("\n"))} /></label>
+      <h3 className="dlr-small">Price-alert emails</h3>
+      <p className="dlr-muted dlr-small">
+        {st?.keys.imap
+          ? "Dealer reads emails from these senders (Google Flights tracked prices, Jack's Flight Club…) with the feeds. It opens the mailbox read-only: nothing is marked read, moved or deleted."
+          : <>Set <code>ALERTS_IMAP_USER</code> and <code>ALERTS_IMAP_PASSWORD</code> (for Gmail, an app password) in <code>.env</code> to turn
+            Google Flights price alerts and deal newsletters into Spotted posts. That gives free Google prices without SerpApi searches.</>}
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.mail_enabled} disabled={!st?.keys.imap}
+            onChange={(e) => set("mail_enabled", e.target.checked)} /> Read alert emails
+        </label>
+        <label className="dlr-field"><span>Look back (days)</span>
+          <input className="dlr-num" type="number" min={1} max={60} value={s.mail_lookback_days}
+            onChange={(e) => set("mail_lookback_days", Number(e.target.value))} /></label>
+      </div>
+      <label className="dlr-field"><span>Senders (address, domain or part of it; one per line)</span>
+        <textarea rows={3} value={s.mail_senders.join("\n")}
+          onChange={(e) => set("mail_senders", e.target.value.split("\n"))} /></label>
       {(st?.feeds?.sources ?? []).length > 0 && (
         <table className="dlr-table">
           <thead><tr><th>Feed</th><th>Last read</th><th>Posts</th><th>Flight deals</th><th>Problem</th></tr></thead>

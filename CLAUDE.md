@@ -21,6 +21,8 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
 - Deal feeds: plain RSS requests with our own honest User-Agent, at most hourly, back off a day on
   401/403/404. Never spoof a browser UA to get past a refusal. Feed prices are "price in the post".
 - API reports whether keys are set, never their values.
+- Mail (IMAP) stays read-only: `select(readonly=True)` and `BODY.PEEK` only; never STORE/COPY/EXPUNGE.
+  Never put the IMAP password in errors, logs or responses (see `mail._safe_error`).
 
 ## Checks
 - `uv run pytest`, `uv run ruff check src tests`; UI: `cd ui; npm run build` (runs tsc).
@@ -32,4 +34,3 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
 ## Ideas not built yet
 - Email alerts as well as toasts; quiet hours.
 - Per-airline low-fare calendars (Ryanair/easyJet/Wizz) as extra providers.
-- Gmail ingest of Google Flights / Skyscanner price-alert emails (free Google prices, no SerpApi quota).

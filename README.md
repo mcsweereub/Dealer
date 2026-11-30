@@ -21,6 +21,7 @@ src/dealer/
                   serpapi (Google Flights), duffel (live check), demo (made-up fares, no key needed)
   google_checks.py  budgeted Google Flights checks of your trips (calendar + typical price range)
   feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
+  mail.py         price-alert emails over IMAP (read-only) -> Spotted posts
   notify.py       alerts after scans/feed checks: stored notifications + one Windows toast per batch
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
                   ScanJobs = one scan at a time + a timer while the backend runs
@@ -73,6 +74,7 @@ uv run dealer-scan -q
 | Google Flights via SerpApi (`google_flights_calendar`, `google_flights`) | your trips, and "Live price" | free plan: 250 searches/month | Optional. Real Google prices plus Google's typical price range and low/typical/high verdict. Budgeted, see below. |
 | Duffel offer requests | "Live price" when there's no SerpApi key | searching is free | Optional. Never books anything. |
 | Deal-site RSS (Fly4free, Secret Flying, any RSS/Atom URL) | Spotted | free | Posts by people who hunt error fares. One plain request per feed per hour, honest user agent; a feed that refuses (401/403/404) is retried after a day. Secret Flying may refuse automated readers. |
+| Your mailbox over IMAP (Google Flights alerts, Jack's Flight Club, Skyscanner) | Spotted | free | Optional, read-only. Uses an app password from `.env`. |
 | Demo | trying the app with no key | – | Made-up fares, labelled as demo data in the UI. |
 
 Options that don't work: Amadeus Self-Service shut down on 17 July 2026, Kiwi Tequila is invite-only,
@@ -119,6 +121,20 @@ feeds in Settings. From each post it takes:
 Posts without a price and posts that aren't flights (hotels, cruises, insurance, news, new routes) are
 dropped. A post whose destination is in one of your active trips is highlighted. The price is the
 post's, not a quote: open the post and check. Posts are kept for 30 days.
+
+### Price-alert emails
+
+With `ALERTS_IMAP_USER` and `ALERTS_IMAP_PASSWORD` in `.env` (for Gmail: an app password from
+myaccount.google.com/apppasswords), each feed check also reads recent emails from the senders in
+Settings: Google Flights tracked-price alerts, Jack's Flight Club, Skyscanner, Secret Flying. Set up
+Google Flights "track prices" for the routes you care about and those emails become free Google prices,
+with no SerpApi searches. Each email becomes a Spotted post (subject = title; lowest price in the
+subject; an email that names no departure counts as London, since you set these alerts up yourself).
+
+The mailbox is opened read-only (`SELECT ... readonly`, `BODY.PEEK`): nothing is marked read, moved or
+deleted. Only messages from those senders in the last `mail_lookback_days` (14) are fetched, and
+already-stored ones are skipped after reading just their Message-ID. The password stays in `.env`;
+the API only reports whether a mailbox is set.
 
 ## Alerts
 

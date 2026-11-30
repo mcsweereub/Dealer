@@ -96,11 +96,27 @@ class SettingsIn(BaseModel):
     feed_urls: list[str] | None = Field(default=None, max_length=12)
     feeds_interval_minutes: int | None = Field(default=None, ge=15, le=24 * 60)
     feeds_include_uk: bool | None = None
+    mail_enabled: bool | None = None
+    mail_senders: list[str] | None = Field(default=None, max_length=20)
+    mail_lookback_days: int | None = Field(default=None, ge=1, le=60)
     notify_enabled: bool | None = None
     notify_toast: bool | None = None
     notify_watch: bool | None = None
     notify_discover_great: bool | None = None
     notify_spotted: Literal["trips", "london", "off"] | None = None
+
+    @field_validator("mail_senders")
+    @classmethod
+    def _senders(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        out = []
+        for x in (s.strip() for s in v):
+            if x and x not in out:
+                if not re.fullmatch(r"[\w.@+-]{3,100}", x):
+                    raise ValueError(f"'{x}' is not an email address or domain")
+                out.append(x)
+        return out
 
     @field_validator("feed_urls")
     @classmethod
@@ -195,7 +211,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         return {
             "provider": provider.name, "demo": provider.name == "demo", "cached_prices": provider.cached,
             "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token()),
-                     "serpapi": bool(settings.serpapi_key())},
+                     "serpapi": bool(settings.serpapi_key()), "imap": settings.imap_config() is not None},
             "google": google_status(), "feeds": feeds_status(),
             "alerts": {"unread": store.notifications_unread(), "toast_error": notifier.last_error} if notifier else None,
             "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),

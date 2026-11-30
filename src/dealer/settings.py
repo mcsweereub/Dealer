@@ -48,6 +48,15 @@ def duffel_token() -> str | None:
     return os.environ.get("DUFFEL_TOKEN") or None
 
 
+def imap_config() -> dict[str, str] | None:
+    """Mailbox for price-alert emails (e.g. Gmail with an app password); None when not set up."""
+    user, password = os.environ.get("ALERTS_IMAP_USER"), os.environ.get("ALERTS_IMAP_PASSWORD")
+    if not (user and password):
+        return None
+    return {"host": os.environ.get("ALERTS_IMAP_HOST") or "imap.gmail.com", "user": user,
+            "password": password.replace(" ", ""), "folder": os.environ.get("ALERTS_IMAP_FOLDER") or "INBOX"}
+
+
 def provider_choice() -> str:
     """'travelpayouts' | 'demo' | 'auto' (travelpayouts when its token is set, else demo)."""
     return (os.environ.get("DEALER_PROVIDER") or "auto").lower()

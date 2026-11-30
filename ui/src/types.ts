@@ -111,7 +111,7 @@ export interface Status {
   provider: string;
   demo: boolean;
   cached_prices: boolean;
-  keys: { travelpayouts: boolean; duffel: boolean; serpapi: boolean };
+  keys: { travelpayouts: boolean; duffel: boolean; serpapi: boolean; imap: boolean };
   google: GoogleBudget | null;
   feeds: FeedsStatus | null;
   alerts: { unread: number; toast_error: string | null } | null;
@@ -146,6 +146,9 @@ export interface Settings {
   feed_urls: string[];
   feeds_interval_minutes: number;
   feeds_include_uk: boolean;
+  mail_enabled: boolean;
+  mail_senders: string[];
+  mail_lookback_days: number;
   notify_enabled: boolean;
   notify_toast: boolean;
   notify_watch: boolean;

@@ -38,6 +38,10 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "feed_urls": ["https://www.fly4free.com/feed/", "https://www.secretflying.com/feed/"],
     "feeds_interval_minutes": 60,
     "feeds_include_uk": True,       # also show "from the UK" posts that don't name London
+    # Price-alert emails over IMAP (only used when ALERTS_IMAP_USER/PASSWORD are set)
+    "mail_enabled": True,
+    "mail_senders": ["noreply-travel@google.com", "jacksflightclub.com", "skyscanner", "secretflying.com"],
+    "mail_lookback_days": 14,
     # Alerts (Windows toast + /api/notifications for the hub)
     "notify_enabled": True,
     "notify_toast": True,
@@ -442,6 +446,9 @@ class Store:
         for r in rows:
             r["categories"] = json.loads(r["categories"])
         return rows
+
+    def has_feed_item(self, guid: str) -> bool:
+        return bool(self._rows("SELECT 1 FROM feed_items WHERE guid=?", (guid,)))
 
     def set_feed_status(self, fid: int, status: str) -> bool:
         with self.lock:

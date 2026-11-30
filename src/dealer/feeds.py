@@ -137,12 +137,13 @@ def _origin_of(text: str) -> str:
     return "uk" if _UK.search(text) else "other"
 
 
-def find_origin(title: str, *extra: str) -> str:
+def find_origin(title: str, *extra: str, unknown: str = "other") -> str:
     """london | uk | other. The title's "from X to" wins when X is a specific place, so
     "from Brussels to Boa Vista" stays "other" even if a tag mentions London; vague
-    departures ("from many European cities", "from the UK") fall back to tags/description."""
+    departures ("from many European cities", "from the UK") fall back to tags/description.
+    `unknown` is returned when nothing names a departure at all (personal alert emails)."""
     rest = _origin_of(" | ".join(extra))
-    m = re.search(r"\bfrom (.+?) to\b", title, re.I)
+    m = re.search(r"\bfrom (.+?) to\b", title, re.I) or re.match(r"^\W*(.+?) to\b", title, re.I)
     if m:
         seg = m.group(1)
         here = _origin_of(seg)
@@ -153,7 +154,11 @@ def find_origin(title: str, *extra: str) -> str:
         if _first_place(seg):
             return "other"
     here = _origin_of(title)
-    return here if here == "london" else ("london" if rest == "london" else here if here == "uk" else rest)
+    if here == "london" or rest == "london":
+        return "london"
+    if here == "uk" or rest == "uk":
+        return "uk"
+    return unknown
 
 
 def _first_place(text: str) -> str | None:
@@ -228,13 +233,21 @@ class FeedPoller:
 
     KV_LAST = "feeds_last_poll"
 
-    def __init__(self, store: Any, client: httpx.Client | None = None, now=lambda: datetime.now(UTC)):
+    def __init__(self, store: Any, client: httpx.Client | None = None, now=lambda: datetime.now(UTC),
+                 mail: Any = None):
         self.store = store
+        self.mail = mail  # mail.MailSource when IMAP is configured
         self.client = client or httpx.Client(timeout=20, follow_redirects=True)
         self.now = now
 
+    def _active(self, cfg: dict[str, Any]) -> bool:
+        return bool(cfg["feeds_enabled"] and (cfg["feed_urls"] or self._mail_on(cfg)))
+
+    def _mail_on(self, cfg: dict[str, Any]) -> bool:
+        return bool(self.mail and cfg["mail_enabled"] and cfg["mail_senders"])
+
     def due(self, cfg: dict[str, Any]) -> bool:
-        if not cfg["feeds_enabled"] or not cfg["feed_urls"]:
+        if not self._active(cfg):
             return False
         last = self.store.get_kv(self.KV_LAST)
         if not last:
@@ -242,7 +255,7 @@ class FeedPoller:
         return self.now() - datetime.fromisoformat(last) >= timedelta(minutes=float(cfg["feeds_interval_minutes"]))
 
     def next_poll(self, cfg: dict[str, Any]) -> str | None:
-        if not cfg["feeds_enabled"] or not cfg["feed_urls"]:
+        if not self._active(cfg):
             return None
         last = self.store.get_kv(self.KV_LAST)
         if not last:
@@ -273,13 +286,36 @@ class FeedPoller:
             state.update(ok_at=now.isoformat(timespec="seconds"), error=None, refused_at=None,
                          items=len(items), deals=len(keep))
             self.store.put_kv(f"feed_state:{url}", state)
+        if self._mail_on(cfg):
+            self._poll_mail(cfg, run, now)
         self.store.put_kv(self.KV_LAST, now.isoformat(timespec="seconds"))
         self.store.prune_feed_items((now - timedelta(days=30)).isoformat(timespec="seconds"))
         return run
 
+    def _poll_mail(self, cfg: dict[str, Any], run: FeedRun, now: datetime) -> None:
+        from .mail import SOURCE_NAME, MailError, lookback
+
+        state = self.store.get_kv("feed_state:mail") or {}
+        try:
+            items = self.mail.fetch(cfg["mail_senders"], lookback(cfg, now.date()), skip=self.store.has_feed_item)
+        except MailError as e:
+            run.errors.append(f"{SOURCE_NAME}: {e}")
+            state.update(error=str(e), error_at=now.isoformat(timespec="seconds"))
+            self.store.put_kv("feed_state:mail", state)
+            return
+        keep = [i for i in items if i.price is not None]
+        run.fetched += len(items)
+        run.new += self.store.upsert_feed_items(keep, now.isoformat(timespec="seconds"))
+        state.update(ok_at=now.isoformat(timespec="seconds"), error=None, items=len(items), deals=len(keep))
+        self.store.put_kv("feed_state:mail", state)
+
     def sources(self, cfg: dict[str, Any]) -> list[dict[str, Any]]:
-        return [{"url": u, "name": feed_name(u), **(self.store.get_kv(f"feed_state:{u}") or {})}
-                for u in cfg["feed_urls"]]
+        out = [{"url": u, "name": feed_name(u), **(self.store.get_kv(f"feed_state:{u}") or {})}
+               for u in cfg["feed_urls"]]
+        if self.mail:
+            out.append({"url": "imap:", "name": "Email alerts" + ("" if cfg["mail_enabled"] else " (off)"),
+                        **(self.store.get_kv("feed_state:mail") or {})})
+        return out
 
     def _fetch(self, url: str) -> list[FeedItem]:
         try:

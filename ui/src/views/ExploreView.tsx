@@ -14,14 +14,15 @@ export function ExploreView({ shell }: { shell: Shell }) {
   const [region, setRegion] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [length, setLength] = useState("any");
+  const [sort, setSort] = useState<"price" | "value" | "saving">("price");
   const [open, setOpen] = useState<Offer | null>(null);
   const [lo, hi] = ({ any: [undefined, undefined], weekend: [1, 4], week: [5, 9], long: [10, 30] } as const)[
     length as "any" | "weekend" | "week" | "long"
   ];
 
   const { data, error, loading } = useLoad(
-    () => api.explore({ month, region, max_price: maxPrice ? Number(maxPrice) : undefined, min_nights: lo, max_nights: hi }),
-    [month, region, maxPrice, length, shell.dataVersion],
+    () => api.explore({ month, region, max_price: maxPrice ? Number(maxPrice) : undefined, min_nights: lo, max_nights: hi, sort }),
+    [month, region, maxPrice, length, sort, shell.dataVersion],
   );
   const rows = data?.destinations ?? [];
 
@@ -66,6 +67,12 @@ export function ExploreView({ shell }: { shell: Shell }) {
         </select>
         <input className="dlr-num" type="number" min={0} placeholder="Max £" value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)} aria-label="Maximum price" />
+        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort"
+          title="Best value = fewest pence per km flown, so long trips can beat short cheap hops">
+          <option value="price">Cheapest</option>
+          <option value="value">Best value per km</option>
+          <option value="saving">Biggest saving</option>
+        </select>
         <span className="dlr-muted dlr-small">{loading ? "Loading…" : `${rows.length} destinations`}</span>
       </div>
       {error && <p className="dlr-error">{error}</p>}
@@ -101,6 +108,10 @@ export function ExploreView({ shell }: { shell: Shell }) {
             </div>
             <div className="dlr-muted dlr-small">
               {nights(o.nights)}{stops(o.transfers) && ` · ${stops(o.transfers)}`} · from {o.origin_airport}
+            </div>
+            <div className="dlr-muted dlr-small">
+              {o.distance_km !== null ? `${o.distance_km.toLocaleString("en-GB")} km` : ""}
+              {o.pence_per_km !== null && <span title="Pence per km flown (both ways for a return)"> · {o.pence_per_km.toFixed(1)}p/km</span>}
             </div>
             <div className="dlr-badges">
               {o.grade && o.discount !== null && (

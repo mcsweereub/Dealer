@@ -261,6 +261,9 @@ export function SettingsView({ shell }: { shell: Shell }) {
         <label className="dlr-field"><span>Typical = median of last N days</span>
           <input className="dlr-num" type="number" min={7} max={365} value={s.lookback_days}
             onChange={(e) => set("lookback_days", Number(e.target.value))} /></label>
+        <label className="dlr-field"><span>Trips: deal when down % since first seen</span>
+          <input className="dlr-num" type="number" min={0} max={95} value={Math.round(s.watch_drop_alert * 100)}
+            onChange={(e) => set("watch_drop_alert", Number(e.target.value) / 100)} /></label>
         <label className="dlr-field"><span>Min. prices before judging</span>
           <input className="dlr-num" type="number" min={2} max={100} value={s.min_samples}
             onChange={(e) => set("min_samples", Number(e.target.value))} /></label>

@@ -214,7 +214,8 @@ class Scanner:
                     if GRADE_RANK[g_grade] > GRADE_RANK[s.grade]:
                         s = replace(s, grade=g_grade)
                 ub = p.under_budget(f)
-                self.store.upsert_offer(p.scope, p.watch_id, f, s, ub, started)
+                self.store.upsert_offer(p.scope, p.watch_id, f, s, ub, started,
+                                        drop_alert=float(cfg["watch_drop_alert"] or 0) or None)
                 res.fares += 1
                 res.deals += bool(s.grade or ub)
         self.store.commit()

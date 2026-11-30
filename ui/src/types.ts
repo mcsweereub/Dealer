@@ -49,6 +49,10 @@ export interface Offer {
   destination_airport_name: string;
   origin_airport_name: string;
   options?: number;
+  first_price: number | null;
+  drop: number | null;
+  distance_km: number | null;
+  pence_per_km: number | null;
 }
 
 export interface WatchInput {
@@ -138,6 +142,7 @@ export interface Settings {
   great_discount: number;
   min_samples: number;
   lookback_days: number;
+  watch_drop_alert: number;
   google_enabled: boolean;
   google_monthly_budget: number;
   google_check_hours: number;

@@ -40,8 +40,10 @@ def _day(iso: str | None) -> str:
 def offer_alert(o: dict[str, Any], watch_names: dict[int, str]) -> dict[str, Any]:
     name = places.describe(o["destination"])["name"]
     when = _day(o["depart_date"]) + (f" → {_day(o['return_date'])}" if o["return_date"] else " one way")
+    fp = o.get("first_price")
     why = ("great deal" if o["grade"] == "great" else "good deal" if o["grade"] == "good"
-           else "under your budget" if o["under_budget"] else "deal")
+           else "under your budget" if o["under_budget"]
+           else f"down {round((1 - o['price'] / fp) * 100)}% since first seen" if fp and o["price"] < fp else "deal")
     if o["watch_id"]:
         kind, extra = "watch", f" · for “{watch_names.get(o['watch_id'], 'your trip')}”"
     else:

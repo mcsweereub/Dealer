@@ -57,6 +57,7 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
               {" "}· {nights(o.nights)}
               {stops(o.transfers) && ` · ${stops(o.transfers)}`}
               {o.airline && ` · ${o.airline}`}
+              {o.distance_km !== null && ` · ${o.distance_km.toLocaleString("en-GB")} km`}
             </span>
           </div>
           <div className="dlr-badges">
@@ -64,6 +65,11 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             {o.grade === "good" && <span className="dlr-badge good">Good deal</span>}
             {o.under_budget ? <span className="dlr-badge budget">Under your budget</span> : null}
             {o.new_low ? <span className="dlr-badge low">Lowest seen</span> : null}
+            {o.drop !== null && o.drop >= 0.05 && o.first_price !== null && (
+              <span className="dlr-badge budget" title={`First seen at ${price(o.first_price, o.currency)}`}>
+                ↓ {pct(o.drop)} since first seen
+              </span>
+            )}
             {o.google_level && (
               <span className={`dlr-badge ${o.google_level === "low" ? "good" : "low"}`}
                 title="Google Flights' own view of this price for the route and dates">

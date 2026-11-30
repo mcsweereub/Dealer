@@ -28,6 +28,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "scan_interval_hours": 6,
     "auto_scan": True,
     **SCORING_DEFAULTS,
+    "watch_drop_alert": 0.15,       # a trip fare this much below its first-seen price counts as a deal
     # Google Flights via SerpApi (only used when SERPAPI_KEY is set)
     "google_enabled": True,
     "google_monthly_budget": 200,   # automatic checks stop here; the free plan has 250
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS offers (
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
   live_price REAL, live_currency TEXT, live_summary TEXT, live_checked_at TEXT,
   google_level TEXT, google_low REAL, google_high REAL, google_checked_at TEXT,
-  notified INTEGER NOT NULL DEFAULT 0);
+  notified INTEGER NOT NULL DEFAULT 0, first_price REAL);
 CREATE TABLE IF NOT EXISTS api_usage (
   day TEXT NOT NULL, provider TEXT NOT NULL, searches INTEGER NOT NULL, PRIMARY KEY (day, provider));
 CREATE TABLE IF NOT EXISTS feed_items (
@@ -123,6 +124,9 @@ class Store:
                               ("google_checked_at", "TEXT")):
                 if col not in cols:  # databases made before Google support
                     self.db.execute(f"ALTER TABLE offers ADD COLUMN {col} {kind}")
+            if "first_price" not in cols:  # databases made before price-drop tracking
+                self.db.execute("ALTER TABLE offers ADD COLUMN first_price REAL")
+                self.db.execute("UPDATE offers SET first_price=COALESCE(prev_price, price)")
             for table in ("offers", "feed_items"):  # databases made before alerts
                 if "notified" not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
@@ -231,14 +235,17 @@ class Store:
     # --- offers -----------------------------------------------------------------------------
 
     def upsert_offer(self, scope: str, watch_id: int | None, f: Fare, s: Score, under_budget: bool,
-                     now: str) -> None:
+                     now: str, drop_alert: float | None = None) -> None:
         key = (f"{scope}:{f.origin_airport}:{f.destination_airport}:{f.depart_date}:"
                f"{f.return_date or ''}")
-        interesting = bool(s.grade or under_budget)
         route = route_key(f.origin, f.destination, f.one_way)
         with self.lock:
-            old = self.db.execute("SELECT price, low_price, status, interesting FROM offers WHERE key=?",
+            old = self.db.execute("SELECT price, low_price, status, interesting, first_price FROM offers WHERE key=?",
                                   (key,)).fetchone()
+            first = (old["first_price"] or old["price"]) if old else f.price
+            # On a trip, a fare well below what it cost when we first saw it is worth knowing about.
+            dropped = bool(watch_id is not None and drop_alert and first and f.price <= first * (1 - drop_alert))
+            interesting = bool(s.grade or under_budget or dropped)
             fresh = False  # became "new" in this upsert: alert about it again
             if old is None:
                 status, prev, low = ("new" if interesting else "seen"), None, f.price
@@ -258,7 +265,7 @@ class Store:
                 return_transfers=f.return_transfers, duration_min=f.duration_min, link=f.link, source=f.source,
                 baseline=s.baseline, discount=s.discount, samples=s.samples, grade=s.grade, new_low=int(s.new_low),
                 under_budget=int(under_budget), interesting=int(interesting), status=status, active=1,
-                first_seen=now, last_seen=now)
+                first_seen=now, last_seen=now, first_price=first)
             if fresh:
                 values["notified"] = 0
             if "google_level" in f.extra or "google_low" in f.extra:

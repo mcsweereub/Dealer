@@ -87,6 +87,7 @@ class SettingsIn(BaseModel):
     good_discount: float | None = Field(default=None, gt=0, lt=1)
     great_discount: float | None = Field(default=None, gt=0, lt=1)
     min_samples: int | None = Field(default=None, ge=2, le=100)
+    watch_drop_alert: float | None = Field(default=None, ge=0, lt=1)
     lookback_days: int | None = Field(default=None, ge=7, le=365)
     google_enabled: bool | None = None
     google_monthly_budget: int | None = Field(default=None, ge=0, le=100000)
@@ -152,6 +153,12 @@ def _decorate(o: dict[str, Any]) -> dict[str, Any]:
     o["destination_name"], o["country"], o["region"] = d["name"], d["country"], d["region"]
     o["destination_airport_name"] = places.describe(o["destination_airport"])["name"]
     o["origin_airport_name"] = places.describe(o["origin_airport"])["name"]
+    km = places.distance_km(o["destination"], o["origin"])
+    o["distance_km"] = km
+    # Pence per km flown (both ways for a return): a fair way to compare a cheap hop with a long trip.
+    o["pence_per_km"] = round(o["price"] * 100 / (km * (2 if o["return_date"] else 1)), 2) if km else None
+    fp = o.get("first_price")
+    o["drop"] = round(1 - o["price"] / fp, 3) if fp and o["price"] < fp else None
     return o
 
 
@@ -237,12 +244,17 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
 
     @app.get("/api/explore")
     def explore(month: str | None = None, max_price: float | None = None, region: str | None = None,
-                min_nights: int | None = None, max_nights: int | None = None) -> dict[str, Any]:
+                min_nights: int | None = None, max_nights: int | None = None,
+                sort: Literal["price", "value", "saving"] = "price") -> dict[str, Any]:
         """The cheapest current fare to each destination from the discovery sweep."""
         rows = [_decorate(r) for r in store.cheapest_per_destination("discover", month, max_price, min_nights,
                                                                       max_nights)]
         if region:
             rows = [r for r in rows if r["region"] == region]
+        if sort == "value":  # cheapest per km first; places with no known distance last
+            rows.sort(key=lambda r: (r["pence_per_km"] is None, r["pence_per_km"] or 0, r["price"]))
+        elif sort == "saving":
+            rows.sort(key=lambda r: (-(r["discount"] or -1), r["price"]))
         return {"destinations": rows}
 
     @app.get("/api/offers")

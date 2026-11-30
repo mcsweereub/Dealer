@@ -164,6 +164,13 @@ the recent alerts. `GET /api/notifications?after=<id>` lists them for the hub (`
 - Until a route has 6 observations it shows "building price history" and gets no verdict.
   One discovery sweep already gives many dates per route, so most routes get a verdict on day one.
 
+- **Price drops (trips).** Each offer remembers the price it was first seen at. On a trip, a fare at
+  least 15% (`watch_drop_alert`) below that counts as a deal and alerts, even with no price history yet.
+  Every card shows "↓ N% since first seen" once a fare has fallen 5%.
+- **Value per km.** Explore can sort by pence per km flown (both ways for a return), using approximate
+  airport coordinates in `places.py`, so a £60 return to Marrakech (1.3p/km) ranks above £35 to Dublin
+  (3.7p/km). Cards and tiles show the distance.
+
 All of these thresholds can be changed in Settings.
 
 ## Hub contract (v1)

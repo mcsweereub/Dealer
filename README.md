@@ -24,6 +24,7 @@ src/dealer/
   feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
   mail.py         price-alert emails over IMAP (read-only) -> Spotted posts
   notify.py       alerts after scans/feed checks: stored notifications + one Windows toast per batch
+  positioning.py  long-haul via a hub (DUB/AMS) + a London <-> hub ticket, when cheaper in total
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
                   ScanJobs = one scan at a time + a timer while the backend runs
   scoring.py      what counts as a deal (median of recent prices for the route)
@@ -108,6 +109,17 @@ Both stop only when SerpApi reports no searches left. Usage shows in the sidebar
 
 Trips set to "anywhere" are skipped, because Google needs a destination. Discovery stays on
 Travelpayouts.
+
+## Positioning (Explore → Via a hub)
+
+Long-haul is often cheaper from Dublin or Amsterdam (no UK air passenger duty, more competition).
+Each full scan also searches long-haul returns from `positioning_hubs` (DUB, AMS) for
+`positioning_months` (4) months, plus London ↔ hub returns. `positioning.py` pairs each long-haul fare
+with the cheapest London ↔ hub return that leaves 0–2 days before and returns 0–2 days after; if the
+cached data has none, it uses that month's cheapest and marks the pair approximate. A pair is shown
+only when it beats the cheapest London fare to the same place (or when there is no London fare to
+compare). These are two separate tickets, and the UI says so. Positioning fares never count as deals
+on their own. Each hub adds 2 Travelpayouts searches per month to a scan.
 
 ## Spotted (deal feeds)
 

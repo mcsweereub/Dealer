@@ -4,6 +4,7 @@ import { useApi, useLoad } from "../api";
 import { day, isoDate, monthName, nextMonths, nights, pct, price, stops } from "../format";
 import type { Offer } from "../types";
 import { FareCard } from "./FareCard";
+import { PositioningList } from "./PositioningList";
 
 const REGIONS = ["Europe", "Middle East & Africa", "Asia", "North America", "Caribbean & Latin America", "Oceania"];
 
@@ -15,6 +16,7 @@ export function ExploreView({ shell }: { shell: Shell }) {
   const [maxPrice, setMaxPrice] = useState("");
   const [length, setLength] = useState("any");
   const [sort, setSort] = useState<"price" | "value" | "saving">("price");
+  const [mode, setMode] = useState<"london" | "hub">("london");
   const [open, setOpen] = useState<Offer | null>(null);
   const [lo, hi] = ({ any: [undefined, undefined], weekend: [1, 4], week: [5, 9], long: [10, 30] } as const)[
     length as "any" | "weekend" | "week" | "long"
@@ -51,6 +53,14 @@ export function ExploreView({ shell }: { shell: Shell }) {
         </div>
       </header>
       <div className="dlr-toolbar">
+        <div className="dlr-seg" role="tablist">
+          {([["london", "From London"], ["hub", "Via a hub"]] as const).map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? "on" : ""} onClick={() => setMode(k)}
+              title={k === "hub" ? "Long-haul from Dublin, Amsterdam… plus a cheap flight there" : undefined}>
+              {label}
+            </button>
+          ))}
+        </div>
         <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Departure month">
           <option value="">Any month</option>
           {nextMonths(12).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
@@ -75,14 +85,15 @@ export function ExploreView({ shell }: { shell: Shell }) {
         </select>
         <span className="dlr-muted dlr-small">{loading ? "Loading…" : `${rows.length} destinations`}</span>
       </div>
-      {error && <p className="dlr-error">{error}</p>}
-      {!loading && rows.length === 0 && (
+      {mode === "hub" && <PositioningList shell={shell} month={month} region={region} />}
+      {mode === "london" && error && <p className="dlr-error">{error}</p>}
+      {mode === "london" && !loading && rows.length === 0 && (
         <div className="dlr-empty">
           <p>Nothing here yet. {shell.status?.last_scan ? "Try loosening the filters." : "Run a scan first."}</p>
         </div>
       )}
 
-      {open && (
+      {mode === "london" && open && (
         <div className="dlr-detail">
           <div className="dlr-detail-bar">
             <button className="dlr-link" onClick={() => setOpen(null)}>← All destinations</button>
@@ -92,7 +103,7 @@ export function ExploreView({ shell }: { shell: Shell }) {
         </div>
       )}
 
-      <div className="dlr-grid">
+      <div className="dlr-grid" hidden={mode !== "london"}>
         {rows.map((o) => (
           <button key={o.id} className={`dlr-tile ${o.grade ? `dlr-${o.grade}` : ""} ${open?.id === o.id ? "on" : ""}`}
             onClick={() => setOpen(o)}>

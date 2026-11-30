@@ -18,7 +18,7 @@ from typing import Any
 
 from .google_checks import PROVIDER as GOOGLE_PROVIDER
 from .google_checks import GoogleChecker, google_grade
-from .places import LONDON_AIRPORTS
+from .places import LONDON_AIRPORTS, city_of, region_of
 from .providers.base import Fare, FareProvider, FareQuery, LivePricer, ProviderError
 from .providers.serpapi import SerpApiGoogleFlights
 from .scoring import score_price
@@ -67,6 +67,34 @@ def plan_discover(cfg: dict[str, Any], today: date) -> Planned:
         return cap is None or f.price <= cap
 
     return Planned("discover", None, queries, accept)
+
+
+def plan_positioning(cfg: dict[str, Any], today: date) -> list[Planned]:
+    """Per hub (e.g. DUB): long-haul returns from the hub, plus London <-> hub returns to get there.
+    Both legs live in scope position:<hub>; the API pairs them up (see positioning.py)."""
+    if not cfg["positioning_enabled"] or cfg["discover_trip"] == "oneway":
+        return []
+    months = months_between(today, add_months(today, max(1, min(int(cfg["positioning_months"]),
+                                                                 int(cfg["discover_months"]))) - 1))
+    lo, hi = cfg["discover_min_nights"], cfg["discover_max_nights"]
+    plans = []
+    for hub in cfg["positioning_hubs"]:
+        hub_city = city_of(hub)
+        queries = [FareQuery(origin=hub, depart=m, min_nights=lo, max_nights=hi) for m in months]
+        queries += [FareQuery(origin="LON", destination=hub, depart=m, min_nights=1,
+                              max_nights=(hi or 14) + 4) for m in months]
+
+        def accept(f: Fare, hub_city: str = hub_city) -> bool:
+            if f.depart_date <= today or f.return_date is None:
+                return False
+            if f.origin == "LON":  # the London <-> hub ticket
+                return f.destination == hub_city
+            if f.origin != hub_city or region_of(f.destination) in ("Europe", "Other"):
+                return False
+            return not ((lo is not None and f.nights < lo) or (hi is not None and f.nights > hi))
+
+        plans.append(Planned(f"position:{hub_city}", None, queries, accept))
+    return plans
 
 
 def plan_watch(w: dict[str, Any], today: date) -> Planned | None:
@@ -137,6 +165,8 @@ class Scanner:
         plans: list[Planned] = []
         if scope in ("all", "discover"):
             plans.append(plan_discover(cfg, today))
+        if scope in ("all", "discover", "positioning"):
+            plans.extend(plan_positioning(cfg, today))
         if scope in ("all", "watches") or scope.startswith("watch:"):
             only = int(scope.split(":", 1)[1]) if scope.startswith("watch:") else None
             for w in self.store.watches():
@@ -217,7 +247,7 @@ class Scanner:
                 self.store.upsert_offer(p.scope, p.watch_id, f, s, ub, started,
                                         drop_alert=float(cfg["watch_drop_alert"] or 0) or None)
                 res.fares += 1
-                res.deals += bool(s.grade or ub)
+                res.deals += bool(s.grade or ub) and not p.scope.startswith("position:")
         self.store.commit()
         # Offers not seen again in a scope whose searches all succeeded have gone.
         for p, _, clean in collected:

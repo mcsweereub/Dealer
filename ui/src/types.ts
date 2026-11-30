@@ -55,6 +55,18 @@ export interface Offer {
   pence_per_km: number | null;
 }
 
+export interface PositioningCombo {
+  hub: string;
+  destination: string;
+  total: number;
+  currency: string;
+  long: Offer;
+  position: Offer;
+  london: Offer | null;
+  saving: number | null;
+  approx: boolean;
+}
+
 export interface WatchInput {
   name: string;
   origins: string[];
@@ -143,6 +155,9 @@ export interface Settings {
   min_samples: number;
   lookback_days: number;
   watch_drop_alert: number;
+  positioning_enabled: boolean;
+  positioning_hubs: string[];
+  positioning_months: number;
   google_enabled: boolean;
   google_monthly_budget: number;
   google_check_hours: number;

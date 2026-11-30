@@ -85,6 +85,23 @@ export function SettingsView({ shell }: { shell: Shell }) {
       <label className="dlr-field"><span>Departure airports (IATA, comma-separated; LON = all London)</span>
         <input value={s.origins.join(", ")} onChange={(e) => set("origins", e.target.value.split(/[,\s]+/).filter(Boolean))} /></label>
 
+      <h3 className="dlr-small">Positioning (Explore → Via a hub)</h3>
+      <p className="dlr-muted dlr-small">
+        Long-haul fares from nearby hubs plus a separate London ↔ hub ticket, shown when the pair beats flying from London.
+        Each hub adds 2 searches per month to every full scan.
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.positioning_enabled} onChange={(e) => set("positioning_enabled", e.target.checked)} /> Search via hubs
+        </label>
+        <label className="dlr-field"><span>Hub airports</span>
+          <input value={s.positioning_hubs.join(", ")}
+            onChange={(e) => set("positioning_hubs", e.target.value.split(/[,\s]+/).filter(Boolean))} /></label>
+        <label className="dlr-field"><span>Months ahead</span>
+          <input className="dlr-num" type="number" min={1} max={12} value={s.positioning_months}
+            onChange={(e) => set("positioning_months", Number(e.target.value))} /></label>
+      </div>
+
       <h3 className="dlr-small">Ryanair fare finder</h3>
       <p className="dlr-muted dlr-small">
         Live Ryanair fares from the endpoint behind ryanair.com's own fare finder. It isn't an official API, so it's off

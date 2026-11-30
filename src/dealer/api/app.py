@@ -88,6 +88,9 @@ class SettingsIn(BaseModel):
     great_discount: float | None = Field(default=None, gt=0, lt=1)
     min_samples: int | None = Field(default=None, ge=2, le=100)
     watch_drop_alert: float | None = Field(default=None, ge=0, lt=1)
+    positioning_enabled: bool | None = None
+    positioning_hubs: list[str] | None = Field(default=None, max_length=5)
+    positioning_months: int | None = Field(default=None, ge=1, le=12)
     lookback_days: int | None = Field(default=None, ge=7, le=365)
     google_enabled: bool | None = None
     google_monthly_budget: int | None = Field(default=None, ge=0, le=100000)
@@ -143,9 +146,9 @@ class ScanIn(BaseModel):
     @field_validator("scope")
     @classmethod
     def _scope(cls, v: str) -> str:
-        if v in ("all", "discover", "watches") or (v.startswith("watch:") and v[6:].isdigit()):
+        if v in ("all", "discover", "watches", "positioning") or (v.startswith("watch:") and v[6:].isdigit()):
             return v
-        raise ValueError("scope must be all, discover, watches or watch:<id>")
+        raise ValueError("scope must be all, discover, watches, positioning or watch:<id>")
 
 
 def _decorate(o: dict[str, Any]) -> dict[str, Any]:
@@ -235,6 +238,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
               region: str | None = None, month: str | None = None, max_price: float | None = None,
               sort: Literal["score", "price", "date", "recent"] = "score", limit: int = 300) -> dict[str, Any]:
         rows = store.offers(scope="discover" if kind == "discover" else None, watch_id=watch_id,
+                            no_positioning=True,
                             watches_only=kind == "watch", interesting=True, month=month, max_price=max_price,
                             order=sort, limit=min(limit, 1000))
         rows = [_decorate(r) for r in rows]
@@ -256,6 +260,21 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         elif sort == "saving":
             rows.sort(key=lambda r: (-(r["discount"] or -1), r["price"]))
         return {"destinations": rows}
+
+    @app.get("/api/positioning")
+    def positioning(month: str | None = None, region: str | None = None) -> dict[str, Any]:
+        """Long-haul trips that are cheaper by starting from a nearby hub (two separate tickets)."""
+        from ..positioning import combos
+
+        out = combos(store, store.get_settings()["positioning_hubs"], month=month)
+        for c in out:
+            _decorate(c["long"])
+            _decorate(c["position"])
+            if c["london"]:
+                _decorate(c["london"])
+        if region:
+            out = [c for c in out if c["long"]["region"] == region]
+        return {"combos": out, "hubs": store.get_settings()["positioning_hubs"]}
 
     @app.get("/api/offers")
     def offers(route: str | None = None, scope: str | None = None, watch_id: int | None = None,
@@ -419,6 +438,12 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     def put_settings(body: SettingsIn) -> dict[str, Any]:
         nullable = {"discover_max_price", "discover_min_nights", "discover_max_nights"}
         changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None or k in nullable}
+        if "positioning_hubs" in changes:
+            try:
+                changes["positioning_hubs"] = [h for h in iata_list(changes["positioning_hubs"] or [])
+                                               if places.city_of(h) != "LON"]
+            except ValueError as e:
+                raise HTTPException(422, str(e)) from e
         if "ryanair_airports" in changes:
             try:
                 changes["ryanair_airports"] = iata_list(changes["ryanair_airports"] or [])

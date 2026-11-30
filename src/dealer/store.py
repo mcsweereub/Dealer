@@ -39,6 +39,10 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "feed_urls": ["https://www.fly4free.com/feed/", "https://www.secretflying.com/feed/"],
     "feeds_interval_minutes": 60,
     "feeds_include_uk": True,       # also show "from the UK" posts that don't name London
+    # Positioning: long-haul from nearby hubs + a separate London<->hub ticket
+    "positioning_enabled": True,
+    "positioning_hubs": ["DUB", "AMS"],
+    "positioning_months": 4,
     # Ryanair fare finder (unofficial endpoint, opt-in): live fares from these airports
     "ryanair_enabled": False,
     "ryanair_airports": ["STN", "LTN", "LGW"],
@@ -246,6 +250,8 @@ class Store:
             # On a trip, a fare well below what it cost when we first saw it is worth knowing about.
             dropped = bool(watch_id is not None and drop_alert and first and f.price <= first * (1 - drop_alert))
             interesting = bool(s.grade or under_budget or dropped)
+            if scope.startswith("position:"):  # only shown as combinations (Explore -> Via a hub)
+                interesting = False
             fresh = False  # became "new" in this upsert: alert about it again
             if old is None:
                 status, prev, low = ("new" if interesting else "seen"), None, f.price
@@ -298,7 +304,7 @@ class Store:
         return rows[0] if rows else None
 
     def offers(self, *, scope: str | None = None, scope_like: str | None = None, watch_id: int | None = None,
-               watches_only: bool = False, interesting: bool | None = None,
+               watches_only: bool = False, interesting: bool | None = None, no_positioning: bool = False,
                include_dismissed: bool = False, route: str | None = None, month: str | None = None,
                max_price: float | None = None, order: str = "price", limit: int = 500) -> list[dict[str, Any]]:
         where, args = ["active=1"], []
@@ -307,6 +313,8 @@ class Store:
             args.append(watch_id)
         if watches_only:
             where.append("watch_id IS NOT NULL")
+        if no_positioning:
+            where.append("scope NOT LIKE 'position:%'")
         if scope:
             where.append("scope=?")
             args.append(scope)
@@ -408,7 +416,7 @@ class Store:
         rows = self._rows("SELECT CASE WHEN scope='discover' THEN 'discover' ELSE 'watch' END AS kind, "
                           "SUM(interesting AND status!='dismissed') AS deals, "
                           "SUM(interesting AND status='new') AS unread, COUNT(*) AS offers "
-                          "FROM offers WHERE active=1 GROUP BY kind")
+                          "FROM offers WHERE active=1 AND (scope='discover' OR watch_id IS NOT NULL) GROUP BY kind")
         out = {"discover": {"deals": 0, "unread": 0, "offers": 0}, "watch": {"deals": 0, "unread": 0, "offers": 0}}
         for r in rows:
             out[r["kind"]] = {k: int(r[k] or 0) for k in ("deals", "unread", "offers")}

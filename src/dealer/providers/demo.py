@@ -36,7 +36,10 @@ class DemoProvider:
 
     def search(self, query: FareQuery) -> list[Fare]:
         today = self.today or date.today()
-        dests = [city_of(query.destination)] if query.destination else [c for c in PLACES if c != "LON"]
+        origin_city = city_of(query.origin)
+        from_london = origin_city == "LON"
+        dests = [city_of(query.destination)] if query.destination else [c for c in PLACES
+                                                                         if c not in ("LON", origin_city)]
         days = self._days(query.depart, today)
         out: list[Fare] = []
         for dest in dests:
@@ -52,17 +55,23 @@ class DemoProvider:
                                                   else 6 + int(_h("n", dest, dep) * 12))
                 ret = None if query.one_way else dep + timedelta(days=nights)
                 base = _BASE[region] * (0.55 if query.one_way else 1.0)
+                if not from_london and region != "Europe":  # e.g. Dublin: no UK air passenger duty
+                    base *= 0.7
                 season = 1.0 + 0.35 * (dep.month in (7, 8, 12)) - 0.15 * (dep.month in (1, 2, 11))
                 noise = 0.75 + 0.5 * _h("p", dest, dep, nights)
                 dip = 0.5 if _h("dip", dest, dep, today) < 0.06 else 1.0   # the "deals"
                 price = round(base * season * noise * dip * (0.9 + 0.2 * _h("d", today, dest)))
                 airline = _AIRLINES[region][int(_h("a", dest, dep) * len(_AIRLINES[region]))]
-                o_ap = query.origin if query.origin in LONDON_AIRPORTS else \
-                    list(LONDON_AIRPORTS)[int(_h("o", dest, dep) * 4)]
+                if from_london:
+                    o_ap = query.origin if query.origin in LONDON_AIRPORTS else \
+                        list(LONDON_AIRPORTS)[int(_h("o", dest, dep) * 4)]
+                else:
+                    o_ap = query.origin
                 transfers = 0 if region == "Europe" or _h("t", dest, dep) < 0.4 else 1
                 if query.direct and transfers:
                     continue
-                out.append(Fare(origin="LON", destination=dest, origin_airport=o_ap, destination_airport=dest,
+                out.append(Fare(origin="LON" if from_london else origin_city, destination=dest,
+                                origin_airport=o_ap, destination_airport=dest,
                                 depart_date=dep, return_date=ret, price=float(price), airline=airline,
                                 transfers=transfers, return_transfers=None if ret is None else transfers,
                                 link=google_flights_url(o_ap, dest, dep, ret), source="demo"))

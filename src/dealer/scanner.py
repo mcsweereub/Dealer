@@ -247,8 +247,9 @@ class ScanJobs:
     """One scan at a time in a background thread, plus an optional timer that starts
     a full scan every `scan_interval_hours` while the backend is running."""
 
-    def __init__(self, scanner: Scanner, *, auto: bool = True):
+    def __init__(self, scanner: Scanner, *, auto: bool = True, on_done: Callable[[], Any] | None = None):
         self.scanner = scanner
+        self.on_done = on_done
         self.store = scanner.store
         self.lock = threading.Lock()
         self.state: dict[str, Any] = {"status": "idle"}
@@ -299,6 +300,11 @@ class ScanJobs:
                                errors=len(res.errors), message=msg)
         self._set(status=status, message=msg, fares=res.fares, deals=res.deals,
                   finished_at=datetime.now().isoformat(timespec="seconds"))
+        if self.on_done:
+            try:
+                self.on_done()
+            except Exception:  # noqa: BLE001 - alerts must never break the scan job
+                pass
 
     def next_auto_scan(self) -> str | None:
         cfg = self.store.get_settings()

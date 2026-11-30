@@ -9,6 +9,8 @@ export function SettingsView({ shell }: { shell: Shell }) {
   const loaded = useLoad(() => api.settings(), []);
   const [s, setS] = useState<Settings | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const alerts = useLoad(() => api.notifications(), [shell.dataVersion]);
   useEffect(() => {
     if (loaded.data) setS(loaded.data.settings);
   }, [loaded.data]);
@@ -143,6 +145,70 @@ export function SettingsView({ shell }: { shell: Shell }) {
             ))}
           </tbody>
         </table>
+      )}
+
+      <h2>Alerts</h2>
+      <p className="dlr-muted dlr-small">
+        After each scan and feed check, Dealer shows one Windows notification for anything new. The first scan on a fresh
+        database only sets a starting point, so you aren't sent every cheap fare at once.
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.notify_enabled} onChange={(e) => set("notify_enabled", e.target.checked)} /> Alerts on
+        </label>
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.notify_toast} disabled={!s.notify_enabled}
+            onChange={(e) => set("notify_toast", e.target.checked)} /> Windows notifications
+        </label>
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.notify_watch} disabled={!s.notify_enabled}
+            onChange={(e) => set("notify_watch", e.target.checked)} /> New deals on my trips
+        </label>
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.notify_discover_great} disabled={!s.notify_enabled}
+            onChange={(e) => set("notify_discover_great", e.target.checked)} /> Great discovered deals
+        </label>
+        <label className="dlr-field"><span>Spotted posts</span>
+          <select value={s.notify_spotted} disabled={!s.notify_enabled}
+            onChange={(e) => set("notify_spotted", e.target.value as Settings["notify_spotted"])}>
+            <option value="trips">Only when they match a trip</option>
+            <option value="london">Every post from London</option>
+            <option value="off">Never</option>
+          </select></label>
+      </div>
+      <div className="dlr-actions">
+        <button onClick={() => api.testNotification().then(
+          (r) => setTestMsg(r.ok ? { ok: true, text: "Sent. If nothing appeared, check Windows notification settings." }
+            : { ok: false, text: r.error ?? "Couldn't show a notification" }),
+          (e) => setTestMsg({ ok: false, text: String(e.message ?? e) }))}>
+          Send a test notification
+        </button>
+        {testMsg && <span className={`dlr-small ${testMsg.ok ? "dlr-ok" : "dlr-error"}`}>{testMsg.text}</span>}
+        {st?.alerts?.toast_error && <span className="dlr-small dlr-warn">Last notification failed: {st.alerts.toast_error}</span>}
+      </div>
+      {(alerts.data?.notifications ?? []).length > 0 && (
+        <>
+          <div className="dlr-detail-bar">
+            <strong className="dlr-small">Recent alerts</strong>
+            {(alerts.data?.unread ?? 0) > 0 && (
+              <button className="dlr-link dlr-small"
+                onClick={() => api.markNotificationsRead().then(() => { alerts.reload(); shell.refreshStatus(); })}>
+                Mark all read
+              </button>
+            )}
+          </div>
+          <table className="dlr-table">
+            <tbody>
+              {alerts.data!.notifications.slice(0, 12).map((n) => (
+                <tr key={n.id} className={n.read ? "" : "dlr-unread"}>
+                  <td className="dlr-muted">{when(n.created_at)}</td>
+                  <td>{n.link ? <a href={n.link} target="_blank" rel="noreferrer">{n.title}</a> : n.title}</td>
+                  <td className="dlr-muted">{n.body}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
 
       <h2>What counts as a deal</h2>

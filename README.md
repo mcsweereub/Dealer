@@ -21,6 +21,7 @@ src/dealer/
                   serpapi (Google Flights), duffel (live check), demo (made-up fares, no key needed)
   google_checks.py  budgeted Google Flights checks of your trips (calendar + typical price range)
   feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
+  notify.py       alerts after scans/feed checks: stored notifications + one Windows toast per batch
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
                   ScanJobs = one scan at a time + a timer while the backend runs
   scoring.py      what counts as a deal (median of recent prices for the route)
@@ -118,6 +119,20 @@ feeds in Settings. From each post it takes:
 Posts without a price and posts that aren't flights (hotels, cruises, insurance, news, new routes) are
 dropped. A post whose destination is in one of your active trips is highlighted. The price is the
 post's, not a quote: open the post and check. Posts are kept for 30 days.
+
+## Alerts
+
+After each scan and each feed check that found something, Dealer shows one Windows notification
+(through Windows PowerShell, no extra packages) and stores the alerts:
+
+- new deals on your trips (good/great, or under your budget),
+- great deals from the discovery sweep,
+- spotted posts whose destination is in one of your trips (or every London post, if you choose).
+
+A deal alerts again only if it becomes "new" again (for example 5%+ cheaper). The first collect on a
+fresh database sets a baseline without alerting. Settings → Alerts has the switches, a test button and
+the recent alerts. `GET /api/notifications?after=<id>` lists them for the hub (`x-notifications` in
+`manifest.json` is a proposed contract extension).
 
 ## How deals are scored
 

@@ -38,6 +38,12 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "feed_urls": ["https://www.fly4free.com/feed/", "https://www.secretflying.com/feed/"],
     "feeds_interval_minutes": 60,
     "feeds_include_uk": True,       # also show "from the UK" posts that don't name London
+    # Alerts (Windows toast + /api/notifications for the hub)
+    "notify_enabled": True,
+    "notify_toast": True,
+    "notify_watch": True,           # new deals on your trips
+    "notify_discover_great": True,  # great deals from the discovery sweep
+    "notify_spotted": "trips",      # trips | london | off: spotted posts matching a trip / any London post
 }
 
 SCHEMA = """
@@ -64,14 +70,18 @@ CREATE TABLE IF NOT EXISTS offers (
   status TEXT NOT NULL DEFAULT 'new', active INTEGER NOT NULL DEFAULT 1,
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
   live_price REAL, live_currency TEXT, live_summary TEXT, live_checked_at TEXT,
-  google_level TEXT, google_low REAL, google_high REAL, google_checked_at TEXT);
+  google_level TEXT, google_low REAL, google_high REAL, google_checked_at TEXT,
+  notified INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS api_usage (
   day TEXT NOT NULL, provider TEXT NOT NULL, searches INTEGER NOT NULL, PRIMARY KEY (day, provider));
 CREATE TABLE IF NOT EXISTS feed_items (
   id INTEGER PRIMARY KEY, guid TEXT NOT NULL UNIQUE, feed TEXT NOT NULL, title TEXT NOT NULL, link TEXT,
   published_at TEXT, summary TEXT, categories TEXT NOT NULL DEFAULT '[]', price REAL, currency TEXT,
   origin_match TEXT NOT NULL, destination TEXT, status TEXT NOT NULL DEFAULT 'new',
-  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL);
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, notified INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT, title TEXT NOT NULL, body TEXT NOT NULL,
+  link TEXT, created_at TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS offers_scope ON offers (scope, active);
 CREATE TABLE IF NOT EXISTS scans (
   id INTEGER PRIMARY KEY, scope TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
@@ -106,6 +116,9 @@ class Store:
                               ("google_checked_at", "TEXT")):
                 if col not in cols:  # databases made before Google support
                     self.db.execute(f"ALTER TABLE offers ADD COLUMN {col} {kind}")
+            for table in ("offers", "feed_items"):  # databases made before alerts
+                if "notified" not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
             self.db.commit()
 
     def close(self) -> None:
@@ -219,14 +232,16 @@ class Store:
         with self.lock:
             old = self.db.execute("SELECT price, low_price, status, interesting FROM offers WHERE key=?",
                                   (key,)).fetchone()
+            fresh = False  # became "new" in this upsert: alert about it again
             if old is None:
                 status, prev, low = ("new" if interesting else "seen"), None, f.price
+                fresh = interesting
             else:
                 status = old["status"]
                 prev = old["price"] if old["price"] != f.price else None
                 low = min(old["low_price"] or f.price, f.price)
                 if status != "dismissed" and interesting and (not old["interesting"] or f.price < old["price"] * 0.95):
-                    status = "new"
+                    status, fresh = "new", True
             values = dict(
                 key=key, scope=scope, watch_id=watch_id, route=route, origin=f.origin, destination=f.destination,
                 origin_airport=f.origin_airport, destination_airport=f.destination_airport,
@@ -237,6 +252,8 @@ class Store:
                 baseline=s.baseline, discount=s.discount, samples=s.samples, grade=s.grade, new_low=int(s.new_low),
                 under_budget=int(under_budget), interesting=int(interesting), status=status, active=1,
                 first_seen=now, last_seen=now)
+            if fresh:
+                values["notified"] = 0
             if "google_level" in f.extra or "google_low" in f.extra:
                 values.update(google_level=f.extra.get("google_level"), google_low=f.extra.get("google_low"),
                               google_high=f.extra.get("google_high"), google_checked_at=now)
@@ -457,6 +474,45 @@ class Store:
                           f"ROW_NUMBER() OVER (PARTITION BY destination ORDER BY price) AS rn FROM offers "
                           f"WHERE active=1 AND destination IN ({', '.join('?' * len(codes))})) WHERE rn=1", codes)
         return {r["destination"]: r for r in rows}
+
+    # --- alerts -----------------------------------------------------------------------------
+
+    def unnotified_offers(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM offers WHERE active=1 AND status='new' AND interesting=1 AND notified=0 "
+                          "ORDER BY COALESCE(discount, 0) DESC, price")
+
+    def unnotified_feed_items(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM feed_items WHERE status='new' AND notified=0 ORDER BY first_seen")
+
+    def mark_notified(self, offer_ids: list[int], feed_ids: list[int]) -> None:
+        with self.lock:
+            self.db.executemany("UPDATE offers SET notified=1 WHERE id=?", [(i,) for i in offer_ids])
+            self.db.executemany("UPDATE feed_items SET notified=1 WHERE id=?", [(i,) for i in feed_ids])
+            self.db.commit()
+
+    def add_notifications(self, items: list[dict[str, Any]]) -> None:
+        now = _now()
+        with self.lock:
+            self.db.executemany(
+                "INSERT INTO notifications (kind, ref, title, body, link, created_at) VALUES (?,?,?,?,?,?)",
+                [(i["kind"], i.get("ref"), i["title"], i["body"], i.get("link"), now) for i in items])
+            self.db.execute("DELETE FROM notifications WHERE id NOT IN "
+                            "(SELECT id FROM notifications ORDER BY id DESC LIMIT 500)")
+            self.db.commit()
+
+    def notifications(self, *, after: int = 0, unread_only: bool = False, limit: int = 50) -> list[dict[str, Any]]:
+        where = "id>?" + (" AND read=0" if unread_only else "")
+        return self._rows(f"SELECT * FROM notifications WHERE {where} ORDER BY id DESC LIMIT ?", (after, limit))
+
+    def notifications_unread(self) -> int:
+        return int(self._rows("SELECT COUNT(*) AS n FROM notifications WHERE read=0")[0]["n"])
+
+    def mark_notifications_read(self, up_to: int | None = None) -> int:
+        with self.lock:
+            n = self.db.execute("UPDATE notifications SET read=1 WHERE read=0 AND id<=?",
+                                (up_to if up_to is not None else 2**62,)).rowcount
+            self.db.commit()
+        return n
 
     # --- scans ------------------------------------------------------------------------------
 

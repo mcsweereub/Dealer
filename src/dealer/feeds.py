@@ -13,6 +13,7 @@ import html
 import re
 import threading
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -311,8 +312,9 @@ class FeedError(Exception):
 class FeedJobs:
     """Polls feeds in the background while the backend runs (and on demand), one poll at a time."""
 
-    def __init__(self, poller: FeedPoller, *, auto: bool = True):
+    def __init__(self, poller: FeedPoller, *, auto: bool = True, on_done: Callable[[], Any] | None = None):
         self.poller = poller
+        self.on_done = on_done
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.last: FeedRun | None = None
@@ -327,6 +329,11 @@ class FeedJobs:
             if not force and not self.poller.due(cfg):
                 return None
             self.last = self.poller.poll(cfg, force=force)
+            if self.on_done and self.last.new:
+                try:
+                    self.on_done()
+                except Exception:  # noqa: BLE001 - alerts must never break polling
+                    pass
             return self.last
         finally:
             self.lock.release()

@@ -114,6 +114,7 @@ export interface Status {
   keys: { travelpayouts: boolean; duffel: boolean; serpapi: boolean };
   google: GoogleBudget | null;
   feeds: FeedsStatus | null;
+  alerts: { unread: number; toast_error: string | null } | null;
   live_check: boolean;
   live_source: string | null;
   scan: ScanState;
@@ -145,6 +146,22 @@ export interface Settings {
   feed_urls: string[];
   feeds_interval_minutes: number;
   feeds_include_uk: boolean;
+  notify_enabled: boolean;
+  notify_toast: boolean;
+  notify_watch: boolean;
+  notify_discover_great: boolean;
+  notify_spotted: "trips" | "london" | "off";
+}
+
+export interface Notification {
+  id: number;
+  kind: "watch" | "discover" | "spotted";
+  ref: string | null;
+  title: string;
+  body: string;
+  link: string | null;
+  created_at: string;
+  read: number;
 }
 
 export interface FeedSource {

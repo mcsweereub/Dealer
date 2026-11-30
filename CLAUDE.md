@@ -30,6 +30,6 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   with a real token without asking: it spends their API quota.
 
 ## Ideas not built yet
-- Notifications (Windows toast / email / hub notification) for new great deals and watch hits.
+- Email alerts as well as toasts; quiet hours.
 - Per-airline low-fare calendars (Ryanair/easyJet/Wizz) as extra providers.
 - Gmail ingest of Google Flights / Skyscanner price-alert emails (free Google prices, no SerpApi quota).

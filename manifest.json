@@ -16,5 +16,9 @@
   "ui": {
     "module": { "package": "@hub/dealer-ui", "path": "ui/dist-module/dealer-ui.js", "css": "ui/dist-module/dealer-ui.css", "export": "DealerModule" },
     "iframe": { "path": "/#token={token}" }
+  },
+  "x-notifications": {
+    "$comment": "Proposed extension, not in hub contract v1: GET this path with ?after=<last id> for new alerts.",
+    "path": "/api/notifications"
   }
 }

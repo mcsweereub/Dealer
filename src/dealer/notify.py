@@ -1,0 +1,156 @@
+"""Alerts: new deals on your trips, great discovered deals, and spotted posts worth a look.
+
+After each scan / feed poll, `Notifier.collect()` picks what's new since last time, stores it as
+notifications (the hub or the UI can read them from /api/notifications) and shows one Windows
+toast per batch. Everything that was new at the time is marked as notified, so changing the
+settings later never replays old deals.
+
+The first collect on a fresh database only sets a baseline (no alerts): otherwise the very first
+discovery sweep would announce every cheap fare at once.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import threading
+from collections.abc import Callable
+from datetime import date
+from typing import Any
+from xml.sax.saxutils import escape, quoteattr
+
+from . import places
+
+KV_BASELINE = "notify_baseline"
+MAX_ROWS = 20  # per batch; the rest is summarised as "and N more"
+
+Sender = Callable[[str, str, str | None], None]
+
+
+def _price(v: float, cur: str | None) -> str:
+    sym = {"GBP": "£", "EUR": "€", "USD": "$"}.get((cur or "GBP").upper())
+    return f"{sym}{v:,.0f}" if sym else f"{v:,.0f} {cur}"
+
+
+def _day(iso: str | None) -> str:
+    return date.fromisoformat(iso).strftime("%a %d %b").replace(" 0", " ") if iso else ""
+
+
+def offer_alert(o: dict[str, Any], watch_names: dict[int, str]) -> dict[str, Any]:
+    name = places.describe(o["destination"])["name"]
+    when = _day(o["depart_date"]) + (f" → {_day(o['return_date'])}" if o["return_date"] else " one way")
+    why = ("great deal" if o["grade"] == "great" else "good deal" if o["grade"] == "good"
+           else "under your budget" if o["under_budget"] else "deal")
+    if o["watch_id"]:
+        kind, extra = "watch", f" · for “{watch_names.get(o['watch_id'], 'your trip')}”"
+    else:
+        kind, extra = "discover", ""
+    return {"kind": kind, "ref": f"offer:{o['id']}", "link": o["link"],
+            "title": f"{name} {_price(o['price'], o['currency'])}",
+            "body": f"{when} · {why}{extra}"}
+
+
+def feed_alert(i: dict[str, Any], trip: str | None) -> dict[str, Any]:
+    price = f" · {_price(i['price'], i['currency'])}" if i.get("price") is not None else ""
+    return {"kind": "spotted", "ref": f"spotted:{i['id']}", "link": i["link"],
+            "title": f"Spotted{' for “' + trip + '”' if trip else ''}: {i['title'][:90]}",
+            "body": f"{i['feed']}{price} (price in the post)"}
+
+
+def windows_toast(title: str, body: str, link: str | None) -> None:
+    """Shows a toast via Windows PowerShell's WinRT bindings (no extra packages). Text goes in
+    through an environment variable as escaped XML, never into the script itself."""
+    if sys.platform != "win32":
+        return
+    launch = f" activationType=\"protocol\" launch={quoteattr(link)}" if link else ""
+    xml = (f"<toast{launch}><visual><binding template=\"ToastGeneric\"><text>{escape(title)}</text>"
+           f"<text>{escape(body)}</text></binding></visual></toast>")
+    script = (
+        "$ErrorActionPreference='Stop';"
+        "[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]|Out-Null;"
+        "[Windows.Data.Xml.Dom.XmlDocument,Windows.Data.Xml.Dom.XmlDocument,ContentType=WindowsRuntime]|Out-Null;"
+        "$x=New-Object Windows.Data.Xml.Dom.XmlDocument;$x.LoadXml($env:DEALER_TOAST_XML);"
+        "$t=New-Object Windows.UI.Notifications.ToastNotification $x;"
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+        "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe').Show($t)")
+    subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                    "-Command", script], env={**os.environ, "DEALER_TOAST_XML": xml}, check=True,
+                   timeout=20, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+class Notifier:
+    def __init__(self, store: Any, send: Sender | None = windows_toast):
+        self.store = store
+        self.send = send
+        self.lock = threading.Lock()
+        self.last_error: str | None = None
+
+    def collect(self) -> list[dict[str, Any]]:
+        """Turn what's new into notifications (and one toast). Returns the notifications made."""
+        with self.lock:
+            cfg = self.store.get_settings()
+            offers = self.store.unnotified_offers()
+            posts = self.store.unnotified_feed_items()
+            self.store.mark_notified([o["id"] for o in offers], [p["id"] for p in posts])
+            if not self.store.get_kv(KV_BASELINE):
+                self.store.put_kv(KV_BASELINE, True)
+                return []
+            if not cfg["notify_enabled"]:
+                return []
+            watch_names = {w["id"]: w["name"] for w in self.store.watches()}
+            alerts = []
+            for o in offers:
+                if o["watch_id"] and cfg["notify_watch"]:
+                    alerts.append(offer_alert(o, watch_names))
+                elif not o["watch_id"] and cfg["notify_discover_great"] and o["grade"] == "great":
+                    alerts.append(offer_alert(o, watch_names))
+            mode = cfg["notify_spotted"]
+            if mode != "off" and posts:
+                trips = self._trip_destinations()
+                origins = ("london", "uk") if cfg["feeds_include_uk"] else ("london",)
+                for p in posts:
+                    trip = trips.get(p["destination"]) if p["destination"] else None
+                    if trip and p["origin_match"] in origins:
+                        alerts.append(feed_alert(p, trip))
+                    elif mode == "london" and p["origin_match"] in origins:
+                        alerts.append(feed_alert(p, None))
+            if not alerts:
+                return []
+            order = {"watch": 0, "spotted": 1, "discover": 2}
+            alerts.sort(key=lambda a: order[a["kind"]])
+            kept = alerts[:MAX_ROWS]
+            self.store.add_notifications(kept)
+            self._toast(alerts) if cfg["notify_toast"] else None
+            return kept
+
+    def _trip_destinations(self) -> dict[str, str]:
+        out: dict[str, str] = {}
+        today = date.today().isoformat()
+        for w in self.store.watches():
+            if w["enabled"] and w["depart_to"] >= today:
+                for d in w["destinations"]:
+                    out.setdefault(places.city_of(d), w["name"])
+        return out
+
+    def _toast(self, alerts: list[dict[str, Any]]) -> None:
+        if len(alerts) == 1:
+            a = alerts[0]
+            self.send_safely(f"Dealer: {a['title']}", a["body"], a["link"])
+            return
+        lines = "\n".join(a["title"] for a in alerts[:3])
+        more = f"\n…and {len(alerts) - 3} more in Dealer" if len(alerts) > 3 else ""
+        self.send_safely(f"Dealer: {len(alerts)} new deals", lines + more, None)
+
+    def send_safely(self, title: str, body: str, link: str | None) -> bool:
+        if not self.send:
+            return False
+        try:
+            self.send(title, body, link)
+            self.last_error = None
+            return True
+        except Exception as e:  # noqa: BLE001 - a failed toast must never break a scan
+            detail = getattr(e, "stderr", None)
+            detail = detail.decode("utf-8", "replace").strip().splitlines()[-1:] if isinstance(detail, bytes) else []
+            self.last_error = (f"{e.__class__.__name__}: {e}" + (f" ({detail[0]})" if detail else ""))[:300]
+            return False

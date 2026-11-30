@@ -19,6 +19,7 @@ from .. import APP_ID, places, settings
 from ..feeds import FeedJobs, FeedPoller
 from ..google_checks import GoogleChecker
 from ..hubcontract import HubGuard
+from ..notify import Notifier
 from ..providers.base import FareProvider, LivePricer, ProviderError
 from ..providers.serpapi import SerpApiGoogleFlights
 from ..scanner import ScanJobs, Scanner
@@ -95,6 +96,11 @@ class SettingsIn(BaseModel):
     feed_urls: list[str] | None = Field(default=None, max_length=12)
     feeds_interval_minutes: int | None = Field(default=None, ge=15, le=24 * 60)
     feeds_include_uk: bool | None = None
+    notify_enabled: bool | None = None
+    notify_toast: bool | None = None
+    notify_watch: bool | None = None
+    notify_discover_great: bool | None = None
+    notify_spotted: Literal["trips", "london", "off"] | None = None
 
     @field_validator("feed_urls")
     @classmethod
@@ -134,9 +140,10 @@ def _decorate(o: dict[str, Any]) -> dict[str, Any]:
 def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None,
                google: SerpApiGoogleFlights | None = None, token: str | None = None,
                static_dir: Path | None = None, auto_scan: bool = True,
-               feeds: FeedPoller | None = None) -> CORSMiddleware:
+               feeds: FeedPoller | None = None, notifier: Notifier | None = None) -> CORSMiddleware:
     scanner = Scanner(store, provider, google=google)
-    feed_jobs = FeedJobs(feeds, auto=auto_scan) if feeds else None
+    collect = notifier.collect if notifier else None
+    feed_jobs = FeedJobs(feeds, auto=auto_scan, on_done=collect) if feeds else None
 
     def feed_origins() -> tuple[str, ...]:
         return Store._origins(bool(store.get_settings()["feeds_include_uk"]))
@@ -165,7 +172,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                 account_cache.update(at=now, left=None, per_month=None)
         out['account_left'], out['account_per_month'] = account_cache.get('left'), account_cache.get('per_month')
         return out
-    jobs = ScanJobs(scanner, auto=auto_scan)
+    jobs = ScanJobs(scanner, auto=auto_scan, on_done=collect)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -190,6 +197,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
             "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token()),
                      "serpapi": bool(settings.serpapi_key())},
             "google": google_status(), "feeds": feeds_status(),
+            "alerts": {"unread": store.notifications_unread(), "toast_error": notifier.last_error} if notifier else None,
             "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
             "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),
         }
@@ -308,6 +316,25 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         assert run is not None
         return {"fetched": run.fetched, "new": run.new, "errors": run.errors, "skipped": run.skipped,
                 "feeds": feeds_status()}
+
+    # --- alerts (also the hub's feed of notifications) -----------------------------------
+
+    @app.get("/api/notifications")
+    def notifications(after: int = 0, unread: bool = False, limit: int = 50) -> dict[str, Any]:
+        """Newest first. A hub can poll with ?after=<last id seen> and show its own notifications."""
+        return {"notifications": store.notifications(after=after, unread_only=unread, limit=min(limit, 200)),
+                "unread": store.notifications_unread()}
+
+    @app.post("/api/notifications/read")
+    def notifications_read(body: dict[str, int] | None = None) -> dict[str, Any]:
+        return {"updated": store.mark_notifications_read((body or {}).get("up_to"))}
+
+    @app.post("/api/notifications/test")
+    def notifications_test() -> dict[str, Any]:
+        if not notifier:
+            raise HTTPException(409, "Alerts are not available")
+        ok = notifier.send_safely("Dealer: test alert", "Deal alerts will look like this.", None)
+        return {"ok": ok, "error": notifier.last_error}
 
     # --- watches --------------------------------------------------------------------------
 

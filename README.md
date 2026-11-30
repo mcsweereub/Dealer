@@ -159,6 +159,10 @@ After each scan and each feed check that found something, Dealer shows one Windo
 - great deals from the discovery sweep,
 - spotted posts whose destination is in one of your trips (or every London post, if you choose).
 
+Alerts can also be emailed (Settings → Alerts → Email, off by default): one email per batch, sent
+from the mail account in `.env` (by default the same Gmail app password as the alert-email reader,
+via smtp.gmail.com:465) to that account or to the address you set. "Send a test email" checks it.
+
 A deal alerts again only if it becomes "new" again (for example 5%+ cheaper). The first collect on a
 fresh database sets a baseline without alerting. Settings → Alerts has the switches, a test button and
 the recent alerts. `GET /api/notifications?after=<id>` lists them for the hub (`x-notifications` in

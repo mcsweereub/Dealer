@@ -25,6 +25,8 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   User-Agent, one call per airport/month/scan (memoised), and never retry around a 403/429.
 - Mail (IMAP) stays read-only: `select(readonly=True)` and `BODY.PEEK` only; never STORE/COPY/EXPUNGE.
   Never put the IMAP password in errors, logs or responses (see `mail._safe_error`).
+- Alert emails only go to the user's own configured address, off by default; same password hygiene
+  (`SmtpMailer` scrubs it). Tests use a fake mailer, never real SMTP.
 
 ## Checks
 - `uv run pytest`, `uv run ruff check src tests`; UI: `cd ui; npm run build` (runs tsc).
@@ -34,5 +36,5 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   with a real token without asking: it spends their API quota.
 
 ## Ideas not built yet
-- Email alerts as well as toasts; quiet hours.
+- Quiet hours for alerts.
 - easyJet / Wizz low-fare calendars (no clean public endpoint found yet).

@@ -60,7 +60,8 @@ export function createApi(base: string, token?: string) {
       call<{ fetched: number; new: number; errors: string[]; skipped: string[]; feeds: FeedsStatus }>("POST", "/api/feeds/refresh"),
     notifications: () => get<{ notifications: Notification[]; unread: number }>("/api/notifications"),
     markNotificationsRead: () => call<{ updated: number }>("POST", "/api/notifications/read", {}),
-    testNotification: () => call<{ ok: boolean; error: string | null }>("POST", "/api/notifications/test"),
+    testNotification: (channel: "toast" | "email" = "toast") =>
+      call<{ ok: boolean; error: string | null; to?: string | null }>("POST", "/api/notifications/test", { channel }),
     places: (q: string) => get<{ places: Place[]; regions: string[]; london: Record<string, string> }>("/api/places", { q }),
   };
 }

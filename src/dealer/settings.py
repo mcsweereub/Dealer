@@ -57,6 +57,19 @@ def imap_config() -> dict[str, str] | None:
             "password": password.replace(" ", ""), "folder": os.environ.get("ALERTS_IMAP_FOLDER") or "INBOX"}
 
 
+def smtp_config() -> dict | None:
+    """Account that sends alert emails. Defaults to the alert-email mailbox (same Gmail app password)."""
+    user = os.environ.get("ALERTS_SMTP_USER") or os.environ.get("ALERTS_IMAP_USER")
+    password = os.environ.get("ALERTS_SMTP_PASSWORD") or os.environ.get("ALERTS_IMAP_PASSWORD")
+    if not (user and password):
+        return None
+    imap_host = os.environ.get("ALERTS_IMAP_HOST") or "imap.gmail.com"
+    default_host = imap_host.replace("imap.", "smtp.", 1) if imap_host.startswith("imap.") else "smtp.gmail.com"
+    return {"host": os.environ.get("ALERTS_SMTP_HOST") or default_host,
+            "port": int(os.environ.get("ALERTS_SMTP_PORT") or 465), "user": user,
+            "password": password.replace(" ", "")}
+
+
 def provider_choice() -> str:
     """'travelpayouts' | 'demo' | 'auto' (travelpayouts when its token is set, else demo)."""
     return (os.environ.get("DEALER_PROVIDER") or "auto").lower()

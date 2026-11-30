@@ -10,7 +10,7 @@ import uvicorn
 from .. import providers, settings
 from ..feeds import FeedPoller
 from ..mail import mail_from_env
-from ..notify import Notifier
+from ..notify import Notifier, mailer_from_env
 from ..store import Store
 from .app import create_app
 
@@ -21,7 +21,7 @@ def build(db: Path | None = None, static: Path | None = None, token: str | None 
     store = Store(db or settings.default_db_path())
     return create_app(store, providers.from_env(), live=providers.live_pricer_from_env(google), google=google,
                       token=token, static_dir=static or settings.default_static_dir(), auto_scan=auto_scan,
-                      feeds=FeedPoller(store, mail=mail_from_env()), notifier=Notifier(store),
+                      feeds=FeedPoller(store, mail=mail_from_env()), notifier=Notifier(store, mailer=mailer_from_env()),
                       extras=[providers.RyanairFares()])
 
 

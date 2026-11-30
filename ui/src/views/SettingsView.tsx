@@ -216,6 +216,13 @@ export function SettingsView({ shell }: { shell: Shell }) {
           <input type="checkbox" checked={s.notify_toast} disabled={!s.notify_enabled}
             onChange={(e) => set("notify_toast", e.target.checked)} /> Windows notifications
         </label>
+        <label className="dlr-inline dlr-check" title={st?.alerts?.email_ready ? "" : "Needs a mail account in .env"}>
+          <input type="checkbox" checked={s.notify_email} disabled={!s.notify_enabled || !st?.alerts?.email_ready}
+            onChange={(e) => set("notify_email", e.target.checked)} /> Email
+        </label>
+        <label className="dlr-field"><span>Email to</span>
+          <input type="email" value={s.notify_email_to} placeholder="your mail account" disabled={!st?.alerts?.email_ready}
+            onChange={(e) => set("notify_email_to", e.target.value)} /></label>
         <label className="dlr-inline dlr-check">
           <input type="checkbox" checked={s.notify_watch} disabled={!s.notify_enabled}
             onChange={(e) => set("notify_watch", e.target.checked)} /> New deals on my trips
@@ -239,8 +246,21 @@ export function SettingsView({ shell }: { shell: Shell }) {
           (e) => setTestMsg({ ok: false, text: String(e.message ?? e) }))}>
           Send a test notification
         </button>
+        {st?.alerts?.email_ready && (
+          <button onClick={() => api.testNotification("email").then(
+            (r) => setTestMsg(r.ok ? { ok: true, text: `Test email sent to ${r.to}.` } : { ok: false, text: r.error ?? "Email not sent" }),
+            (e) => setTestMsg({ ok: false, text: String(e.message ?? e) }))}>
+            Send a test email
+          </button>
+        )}
         {testMsg && <span className={`dlr-small ${testMsg.ok ? "dlr-ok" : "dlr-error"}`}>{testMsg.text}</span>}
         {st?.alerts?.toast_error && <span className="dlr-small dlr-warn">Last notification failed: {st.alerts.toast_error}</span>}
+        {st?.alerts?.email_error && <span className="dlr-small dlr-warn">Last email failed: {st.alerts.email_error}</span>}
+      </div>
+      <div>
+        {!st?.alerts?.email_ready && (
+          <span className="dlr-muted dlr-small">Email alerts need a mail account in <code>.env</code> (the same Gmail app password as alert emails).</span>
+        )}
       </div>
       {(alerts.data?.notifications ?? []).length > 0 && (
         <>

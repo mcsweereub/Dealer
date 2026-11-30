@@ -53,6 +53,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     # Alerts (Windows toast + /api/notifications for the hub)
     "notify_enabled": True,
     "notify_toast": True,
+    "notify_email": False,          # needs a mail account in .env (ALERTS_IMAP_* or ALERTS_SMTP_*)
+    "notify_email_to": "",          # empty = the sending account itself
     "notify_watch": True,           # new deals on your trips
     "notify_discover_great": True,  # great deals from the discovery sweep
     "notify_spotted": "trips",      # trips | london | off: spotted posts matching a trip / any London post

@@ -107,9 +107,18 @@ class SettingsIn(BaseModel):
     mail_lookback_days: int | None = Field(default=None, ge=1, le=60)
     notify_enabled: bool | None = None
     notify_toast: bool | None = None
+    notify_email: bool | None = None
+    notify_email_to: str | None = Field(default=None, max_length=200)
     notify_watch: bool | None = None
     notify_discover_great: bool | None = None
     notify_spotted: Literal["trips", "london", "off"] | None = None
+
+    @field_validator("notify_email_to")
+    @classmethod
+    def _email_to(cls, v: str | None) -> str | None:
+        if v and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v.strip()):
+            raise ValueError(f"'{v}' is not an email address")
+        return v.strip() if v else v
 
     @field_validator("mail_senders")
     @classmethod
@@ -226,7 +235,9 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
             "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token()),
                      "serpapi": bool(settings.serpapi_key()), "imap": settings.imap_config() is not None},
             "google": google_status(), "feeds": feeds_status(),
-            "alerts": {"unread": store.notifications_unread(), "toast_error": notifier.last_error} if notifier else None,
+            "alerts": {"unread": store.notifications_unread(), "toast_error": notifier.last_error,
+                       "email_ready": notifier.mailer is not None, "email_error": notifier.last_email_error}
+            if notifier else None,
             "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
             "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),
         }
@@ -380,9 +391,14 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         return {"updated": store.mark_notifications_read((body or {}).get("up_to"))}
 
     @app.post("/api/notifications/test")
-    def notifications_test() -> dict[str, Any]:
+    def notifications_test(body: dict[str, str] | None = None) -> dict[str, Any]:
         if not notifier:
             raise HTTPException(409, "Alerts are not available")
+        if (body or {}).get("channel") == "email":
+            sample = [{"kind": "watch", "title": "Lisbon £59 (example)", "link": None,
+                       "body": "Sat 10 Apr → Wed 14 Apr · under your budget · this is a test email"}]
+            ok = notifier.email_safely(sample, store.get_settings())
+            return {"ok": ok, "error": notifier.last_email_error, "to": notifier.email_to(store.get_settings())}
         ok = notifier.send_safely("Dealer: test alert", "Deal alerts will look like this.", None)
         return {"ok": ok, "error": notifier.last_error}
 

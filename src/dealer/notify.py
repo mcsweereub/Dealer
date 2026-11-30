@@ -11,12 +11,17 @@ discovery sweep would announce every cheap fare at once.
 
 from __future__ import annotations
 
+import html
 import os
+import smtplib
+import ssl
 import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
+from email.message import EmailMessage
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
@@ -81,12 +86,82 @@ def windows_toast(title: str, body: str, link: str | None) -> None:
                    timeout=20, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+@dataclass
+class SmtpConfig:
+    host: str
+    port: int
+    user: str
+    password: str
+
+
+class SmtpMailer:
+    """Sends alert emails from your own account (e.g. Gmail with the same app password as the
+    alert-email reader). Port 465 = SSL, anything else = STARTTLS."""
+
+    def __init__(self, cfg: SmtpConfig):
+        self.cfg = cfg
+
+    @property
+    def sender(self) -> str:
+        return self.cfg.user
+
+    def send(self, to: str, subject: str, text: str, html_body: str) -> None:
+        msg = EmailMessage()
+        msg["From"], msg["To"], msg["Subject"] = f"Dealer <{self.cfg.user}>", to, subject
+        msg.set_content(text)
+        msg.add_alternative(html_body, subtype="html")
+        ctx = ssl.create_default_context()
+        try:
+            if self.cfg.port == 465:
+                with smtplib.SMTP_SSL(self.cfg.host, self.cfg.port, timeout=30, context=ctx) as s:
+                    s.login(self.cfg.user, self.cfg.password)
+                    s.send_message(msg)
+            else:
+                with smtplib.SMTP(self.cfg.host, self.cfg.port, timeout=30) as s:
+                    s.starttls(context=ctx)
+                    s.login(self.cfg.user, self.cfg.password)
+                    s.send_message(msg)
+        except (smtplib.SMTPException, OSError) as e:
+            text_ = str(e).replace(self.cfg.password, "***") if self.cfg.password else str(e)
+            if isinstance(e, smtplib.SMTPAuthenticationError):
+                text_ = "login failed: check the app password"
+            raise RuntimeError(f"email not sent ({text_[:160]})") from None
+
+
+def mailer_from_env() -> SmtpMailer | None:
+    from . import settings
+
+    cfg = settings.smtp_config()
+    return SmtpMailer(SmtpConfig(**cfg)) if cfg else None
+
+
+def email_for(alerts: list[dict[str, Any]]) -> tuple[str, str, str]:
+    """(subject, plain text, html) for one batch of alerts."""
+    subject = f"Dealer: {alerts[0]['title']}" if len(alerts) == 1 else f"Dealer: {len(alerts)} new deals"
+    text_lines, items = [], []
+    for a in alerts:
+        text_lines.append(f"{a['title']}\n  {a['body']}" + (f"\n  {a['link']}" if a.get("link") else ""))
+        title = html.escape(a["title"])
+        if a.get("link"):
+            title = f'<a href="{html.escape(a["link"], quote=True)}">{title}</a>'
+        items.append(f"<li style=\"margin-bottom:10px\"><strong>{title}</strong><br>"
+                     f"<span style=\"color:#656b74\">{html.escape(a['body'])}</span></li>")
+    footer = ("Prices from Dealer's scans and deal feeds; cached prices and posts can be out of date, "
+              "so check before booking. Change alerts in Dealer → Settings → Alerts.")
+    text = "\n\n".join(text_lines) + "\n\n" + footer
+    html_body = (f"<div style=\"font-family:system-ui,sans-serif;font-size:15px\"><ul style=\"padding-left:18px\">"
+                 f"{''.join(items)}</ul><p style=\"color:#656b74;font-size:12px\">{html.escape(footer)}</p></div>")
+    return subject, text, html_body
+
+
 class Notifier:
-    def __init__(self, store: Any, send: Sender | None = windows_toast):
+    def __init__(self, store: Any, send: Sender | None = windows_toast, mailer: Any = None):
         self.store = store
         self.send = send
+        self.mailer = mailer  # SmtpMailer (or a fake with .send(to, subject, text, html) and .sender)
         self.lock = threading.Lock()
         self.last_error: str | None = None
+        self.last_email_error: str | None = None
 
     def collect(self) -> list[dict[str, Any]]:
         """Turn what's new into notifications (and one toast). Returns the notifications made."""
@@ -123,8 +198,32 @@ class Notifier:
             alerts.sort(key=lambda a: order[a["kind"]])
             kept = alerts[:MAX_ROWS]
             self.store.add_notifications(kept)
-            self._toast(alerts) if cfg["notify_toast"] else None
+            self.deliver(alerts, cfg)
             return kept
+
+    def deliver(self, alerts: list[dict[str, Any]], cfg: dict[str, Any]) -> None:
+        if cfg["notify_toast"]:
+            self._toast(alerts)
+        if cfg["notify_email"]:
+            self.email_safely(alerts, cfg)
+
+    def email_to(self, cfg: dict[str, Any]) -> str | None:
+        if not self.mailer:
+            return None
+        return (cfg.get("notify_email_to") or "").strip() or self.mailer.sender
+
+    def email_safely(self, alerts: list[dict[str, Any]], cfg: dict[str, Any]) -> bool:
+        to = self.email_to(cfg)
+        if not to:
+            self.last_email_error = "no mail account set up (ALERTS_IMAP_USER / ALERTS_IMAP_PASSWORD in .env)"
+            return False
+        try:
+            self.mailer.send(to, *email_for(alerts))
+            self.last_email_error = None
+            return True
+        except Exception as e:  # noqa: BLE001 - a failed email must never break a scan
+            self.last_email_error = str(e)[:300]
+            return False
 
     def _trip_destinations(self) -> dict[str, str]:
         out: dict[str, str] = {}

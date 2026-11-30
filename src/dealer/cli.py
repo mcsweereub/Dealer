@@ -10,7 +10,7 @@ from pathlib import Path
 from . import providers, settings
 from .feeds import FeedPoller
 from .mail import mail_from_env
-from .notify import Notifier
+from .notify import Notifier, mailer_from_env
 from .scanner import Scanner
 from .store import Store
 
@@ -40,7 +40,7 @@ def scan_main() -> None:
             run = poller.poll(cfg)
             errs = f"; errors: {'; '.join(run.errors)}" if run.errors else ""
             print(f"[feeds] {run.new} new posts from {len(cfg['feed_urls'])} feeds{errs}")
-    alerts = Notifier(store).collect()
+    alerts = Notifier(store, mailer=mailer_from_env()).collect()
     if alerts and not args.quiet:
         print(f"[alerts] {len(alerts)}: " + "; ".join(a["title"] for a in alerts[:5]))
     raise SystemExit(0 if status != "error" else 1)

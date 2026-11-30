@@ -19,7 +19,7 @@ from .. import APP_ID, places, settings
 from ..feeds import FeedJobs, FeedPoller
 from ..google_checks import GoogleChecker
 from ..hubcontract import HubGuard
-from ..notify import Notifier
+from ..notify import Notifier, in_quiet_hours
 from ..providers.base import FareProvider, LivePricer, ProviderError
 from ..providers.serpapi import SerpApiGoogleFlights
 from ..scanner import ScanJobs, Scanner
@@ -109,6 +109,9 @@ class SettingsIn(BaseModel):
     notify_toast: bool | None = None
     notify_email: bool | None = None
     notify_email_to: str | None = Field(default=None, max_length=200)
+    quiet_enabled: bool | None = None
+    quiet_start: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    quiet_end: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     notify_watch: bool | None = None
     notify_discover_great: bool | None = None
     notify_spotted: Literal["trips", "london", "off"] | None = None
@@ -210,7 +213,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                 account_cache.update(at=now, left=None, per_month=None)
         out['account_left'], out['account_per_month'] = account_cache.get('left'), account_cache.get('per_month')
         return out
-    jobs = ScanJobs(scanner, auto=auto_scan, on_done=collect)
+    jobs = ScanJobs(scanner, auto=auto_scan, on_done=collect, on_tick=notifier.flush if notifier else None)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -236,7 +239,9 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                      "serpapi": bool(settings.serpapi_key()), "imap": settings.imap_config() is not None},
             "google": google_status(), "feeds": feeds_status(),
             "alerts": {"unread": store.notifications_unread(), "toast_error": notifier.last_error,
-                       "email_ready": notifier.mailer is not None, "email_error": notifier.last_email_error}
+                       "email_ready": notifier.mailer is not None, "email_error": notifier.last_email_error,
+                       "quiet_now": in_quiet_hours(store.get_settings(), notifier.now()),
+                       "held": len(store.undelivered_notifications())}
             if notifier else None,
             "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
             "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),

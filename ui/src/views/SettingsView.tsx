@@ -239,6 +239,22 @@ export function SettingsView({ shell }: { shell: Shell }) {
             <option value="off">Never</option>
           </select></label>
       </div>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.quiet_enabled} disabled={!s.notify_enabled}
+            onChange={(e) => set("quiet_enabled", e.target.checked)} /> Quiet hours
+        </label>
+        <label className="dlr-inline">from
+          <input type="time" value={s.quiet_start} disabled={!s.quiet_enabled}
+            onChange={(e) => set("quiet_start", e.target.value)} /></label>
+        <label className="dlr-inline">to
+          <input type="time" value={s.quiet_end} disabled={!s.quiet_enabled}
+            onChange={(e) => set("quiet_end", e.target.value)} /></label>
+        <span className="dlr-muted dlr-small">
+          Alerts are still saved; notifications and emails wait and arrive as one summary afterwards.
+          {st?.alerts?.quiet_now && <> Quiet now{st.alerts.held ? `, ${st.alerts.held} waiting` : ""}.</>}
+        </span>
+      </div>
       <div className="dlr-actions">
         <button onClick={() => api.testNotification().then(
           (r) => setTestMsg(r.ok ? { ok: true, text: "Sent. If nothing appeared, check Windows notification settings." }

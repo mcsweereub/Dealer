@@ -36,5 +36,4 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   with a real token without asking: it spends their API quota.
 
 ## Ideas not built yet
-- Quiet hours for alerts.
 - easyJet / Wizz low-fare calendars (no clean public endpoint found yet).

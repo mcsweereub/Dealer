@@ -291,9 +291,11 @@ class ScanJobs:
     """One scan at a time in a background thread, plus an optional timer that starts
     a full scan every `scan_interval_hours` while the backend is running."""
 
-    def __init__(self, scanner: Scanner, *, auto: bool = True, on_done: Callable[[], Any] | None = None):
+    def __init__(self, scanner: Scanner, *, auto: bool = True, on_done: Callable[[], Any] | None = None,
+                 on_tick: Callable[[], Any] | None = None):
         self.scanner = scanner
         self.on_done = on_done
+        self.on_tick = on_tick  # every minute while the backend runs (e.g. send alerts held overnight)
         self.store = scanner.store
         self.lock = threading.Lock()
         self.state: dict[str, Any] = {"status": "idle"}
@@ -365,6 +367,11 @@ class ScanJobs:
         if self.stop_event.wait(15):
             return
         while not self.stop_event.is_set():
+            if self.on_tick:
+                try:
+                    self.on_tick()
+                except Exception:  # noqa: BLE001 - the scheduler must keep ticking
+                    pass
             due = self.next_auto_scan()
             if due and datetime.fromisoformat(due) <= datetime.now() and not self.running():
                 try:

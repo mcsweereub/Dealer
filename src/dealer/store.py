@@ -55,6 +55,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "notify_toast": True,
     "notify_email": False,          # needs a mail account in .env (ALERTS_IMAP_* or ALERTS_SMTP_*)
     "notify_email_to": "",          # empty = the sending account itself
+    "quiet_enabled": True,          # hold toasts/emails during these hours; send a summary afterwards
+    "quiet_start": "22:00",
+    "quiet_end": "07:00",
     "notify_watch": True,           # new deals on your trips
     "notify_discover_great": True,  # great deals from the discovery sweep
     "notify_spotted": "trips",      # trips | london | off: spotted posts matching a trip / any London post
@@ -95,7 +98,7 @@ CREATE TABLE IF NOT EXISTS feed_items (
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, notified INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, ref TEXT, title TEXT NOT NULL, body TEXT NOT NULL,
-  link TEXT, created_at TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
+  link TEXT, created_at TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX IF NOT EXISTS offers_scope ON offers (scope, active);
 CREATE TABLE IF NOT EXISTS scans (
   id INTEGER PRIMARY KEY, scope TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
@@ -133,6 +136,8 @@ class Store:
             if "first_price" not in cols:  # databases made before price-drop tracking
                 self.db.execute("ALTER TABLE offers ADD COLUMN first_price REAL")
                 self.db.execute("UPDATE offers SET first_price=COALESCE(prev_price, price)")
+            if "delivered" not in {r[1] for r in self.db.execute("PRAGMA table_info(notifications)")}:
+                self.db.execute("ALTER TABLE notifications ADD COLUMN delivered INTEGER NOT NULL DEFAULT 1")
             for table in ("offers", "feed_items"):  # databases made before alerts
                 if "notified" not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
@@ -517,12 +522,12 @@ class Store:
             self.db.executemany("UPDATE feed_items SET notified=1 WHERE id=?", [(i,) for i in feed_ids])
             self.db.commit()
 
-    def add_notifications(self, items: list[dict[str, Any]]) -> None:
+    def add_notifications(self, items: list[dict[str, Any]], delivered: bool = True) -> None:
         now = _now()
         with self.lock:
             self.db.executemany(
-                "INSERT INTO notifications (kind, ref, title, body, link, created_at) VALUES (?,?,?,?,?,?)",
-                [(i["kind"], i.get("ref"), i["title"], i["body"], i.get("link"), now) for i in items])
+                "INSERT INTO notifications (kind, ref, title, body, link, created_at, delivered) VALUES (?,?,?,?,?,?,?)",
+                [(i["kind"], i.get("ref"), i["title"], i["body"], i.get("link"), now, int(delivered)) for i in items])
             self.db.execute("DELETE FROM notifications WHERE id NOT IN "
                             "(SELECT id FROM notifications ORDER BY id DESC LIMIT 500)")
             self.db.commit()
@@ -530,6 +535,14 @@ class Store:
     def notifications(self, *, after: int = 0, unread_only: bool = False, limit: int = 50) -> list[dict[str, Any]]:
         where = "id>?" + (" AND read=0" if unread_only else "")
         return self._rows(f"SELECT * FROM notifications WHERE {where} ORDER BY id DESC LIMIT ?", (after, limit))
+
+    def undelivered_notifications(self) -> list[dict[str, Any]]:
+        return self._rows("SELECT * FROM notifications WHERE delivered=0 ORDER BY id")
+
+    def mark_delivered(self, ids: list[int]) -> None:
+        with self.lock:
+            self.db.executemany("UPDATE notifications SET delivered=1 WHERE id=?", [(i,) for i in ids])
+            self.db.commit()
 
     def notifications_unread(self) -> int:
         return int(self._rows("SELECT COUNT(*) AS n FROM notifications WHERE read=0")[0]["n"])

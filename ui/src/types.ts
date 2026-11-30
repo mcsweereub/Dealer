@@ -130,7 +130,7 @@ export interface Status {
   keys: { travelpayouts: boolean; duffel: boolean; serpapi: boolean; imap: boolean };
   google: GoogleBudget | null;
   feeds: FeedsStatus | null;
-  alerts: { unread: number; toast_error: string | null; email_ready: boolean; email_error: string | null } | null;
+  alerts: { unread: number; toast_error: string | null; email_ready: boolean; email_error: string | null; quiet_now: boolean; held: number } | null;
   live_check: boolean;
   live_source: string | null;
   scan: ScanState;
@@ -175,6 +175,9 @@ export interface Settings {
   notify_toast: boolean;
   notify_email: boolean;
   notify_email_to: string;
+  quiet_enabled: boolean;
+  quiet_start: string;
+  quiet_end: string;
   notify_watch: boolean;
   notify_discover_great: boolean;
   notify_spotted: "trips" | "london" | "off";

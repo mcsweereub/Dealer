@@ -20,7 +20,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from email.message import EmailMessage
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
@@ -154,8 +154,27 @@ def email_for(alerts: list[dict[str, Any]]) -> tuple[str, str, str]:
     return subject, text, html_body
 
 
+def _hm(s: str) -> time | None:
+    try:
+        h, m = map(int, (s or "").split(":"))
+        return time(h, m)
+    except ValueError:
+        return None
+
+
+def in_quiet_hours(cfg: dict[str, Any], now: datetime) -> bool:
+    """True inside [quiet_start, quiet_end), which may wrap past midnight (22:00-07:00)."""
+    start, end = _hm(cfg.get("quiet_start", "")), _hm(cfg.get("quiet_end", ""))
+    if not cfg.get("quiet_enabled") or not start or not end or start == end:
+        return False
+    t = now.time()
+    return start <= t < end if start < end else (t >= start or t < end)
+
+
 class Notifier:
-    def __init__(self, store: Any, send: Sender | None = windows_toast, mailer: Any = None):
+    def __init__(self, store: Any, send: Sender | None = windows_toast, mailer: Any = None,
+                 now=datetime.now):
+        self.now = now
         self.store = store
         self.send = send
         self.mailer = mailer  # SmtpMailer (or a fake with .send(to, subject, text, html) and .sender)
@@ -165,6 +184,7 @@ class Notifier:
 
     def collect(self) -> list[dict[str, Any]]:
         """Turn what's new into notifications (and one toast). Returns the notifications made."""
+        self.flush()  # anything held overnight goes out first
         with self.lock:
             cfg = self.store.get_settings()
             offers = self.store.unnotified_offers()
@@ -197,13 +217,28 @@ class Notifier:
             order = {"watch": 0, "spotted": 1, "discover": 2}
             alerts.sort(key=lambda a: order[a["kind"]])
             kept = alerts[:MAX_ROWS]
-            self.store.add_notifications(kept)
-            self.deliver(alerts, cfg)
+            if in_quiet_hours(cfg, self.now()):
+                self.store.add_notifications(kept, delivered=False)  # sent by flush() after quiet hours
+            else:
+                self.store.add_notifications(kept)
+                self.deliver(alerts, cfg)
             return kept
 
-    def deliver(self, alerts: list[dict[str, Any]], cfg: dict[str, Any]) -> None:
+    def flush(self) -> int:
+        """Deliver alerts held during quiet hours, as one summary. Returns how many were sent."""
+        with self.lock:
+            cfg = self.store.get_settings()
+            held = self.store.undelivered_notifications()
+            if not held or in_quiet_hours(cfg, self.now()):
+                return 0
+            self.store.mark_delivered([h["id"] for h in held])
+            if cfg["notify_enabled"]:
+                self.deliver(held, cfg, held_back=True)
+            return len(held)
+
+    def deliver(self, alerts: list[dict[str, Any]], cfg: dict[str, Any], held_back: bool = False) -> None:
         if cfg["notify_toast"]:
-            self._toast(alerts)
+            self._toast(alerts, held_back)
         if cfg["notify_email"]:
             self.email_safely(alerts, cfg)
 
@@ -234,14 +269,16 @@ class Notifier:
                     out.setdefault(places.city_of(d), w["name"])
         return out
 
-    def _toast(self, alerts: list[dict[str, Any]]) -> None:
-        if len(alerts) == 1:
+    def _toast(self, alerts: list[dict[str, Any]], held_back: bool = False) -> None:
+        if len(alerts) == 1 and not held_back:
             a = alerts[0]
             self.send_safely(f"Dealer: {a['title']}", a["body"], a["link"])
             return
         lines = "\n".join(a["title"] for a in alerts[:3])
         more = f"\n…and {len(alerts) - 3} more in Dealer" if len(alerts) > 3 else ""
-        self.send_safely(f"Dealer: {len(alerts)} new deals", lines + more, None)
+        head = f"{len(alerts)} deal{'s' if len(alerts) != 1 else ''} during quiet hours" if held_back \
+            else f"{len(alerts)} new deals"
+        self.send_safely(f"Dealer: {head}", lines + more, alerts[0]["link"] if len(alerts) == 1 else None)
 
     def send_safely(self, title: str, body: str, link: str | None) -> bool:
         if not self.send:

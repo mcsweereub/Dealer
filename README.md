@@ -163,6 +163,10 @@ Alerts can also be emailed (Settings → Alerts → Email, off by default): one 
 from the mail account in `.env` (by default the same Gmail app password as the alert-email reader,
 via smtp.gmail.com:465) to that account or to the address you set. "Send a test email" checks it.
 
+**Quiet hours** (22:00–07:00 by default, Settings → Alerts): alerts found then are saved as usual,
+but the notification and email wait. When quiet hours end (the backend checks every minute, and
+`dealer-scan` checks when it runs), everything held goes out as one summary.
+
 A deal alerts again only if it becomes "new" again (for example 5%+ cheaper). The first collect on a
 fresh database sets a baseline without alerting. Settings → Alerts has the switches, a test button and
 the recent alerts. `GET /api/notifications?after=<id>` lists them for the hub (`x-notifications` in

@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import providers, settings
+from .feeds import FeedPoller
 from .scanner import Scanner
 from .store import Store
 
@@ -30,4 +31,11 @@ def scan_main() -> None:
     store.finish_scan(sid, status, queries=res.queries, fares=res.fares, deals=res.deals, errors=len(res.errors),
                       message=msg)
     print(f"[{provider.name}] {status}: {msg}")
+    if args.scope == "all":
+        poller = FeedPoller(store)
+        cfg = store.get_settings()
+        if poller.due(cfg):
+            run = poller.poll(cfg)
+            errs = f"; errors: {'; '.join(run.errors)}" if run.errors else ""
+            print(f"[feeds] {run.new} new posts from {len(cfg['feed_urls'])} feeds{errs}")
     raise SystemExit(0 if status != "error" else 1)

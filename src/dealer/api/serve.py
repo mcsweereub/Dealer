@@ -8,6 +8,7 @@ from pathlib import Path
 import uvicorn
 
 from .. import providers, settings
+from ..feeds import FeedPoller
 from ..store import Store
 from .app import create_app
 
@@ -15,9 +16,10 @@ from .app import create_app
 def build(db: Path | None = None, static: Path | None = None, token: str | None = None, auto_scan: bool = True):
     settings.load_env()
     google = providers.google_from_env()
-    return create_app(Store(db or settings.default_db_path()), providers.from_env(),
-                      live=providers.live_pricer_from_env(google), google=google, token=token,
-                      static_dir=static or settings.default_static_dir(), auto_scan=auto_scan)
+    store = Store(db or settings.default_db_path())
+    return create_app(store, providers.from_env(), live=providers.live_pricer_from_env(google), google=google,
+                      token=token, static_dir=static or settings.default_static_dir(), auto_scan=auto_scan,
+                      feeds=FeedPoller(store))
 
 
 def main() -> None:

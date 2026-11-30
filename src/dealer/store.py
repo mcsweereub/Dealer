@@ -33,6 +33,11 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "google_monthly_budget": 200,   # automatic checks stop here; the free plan has 250
     "google_check_hours": 24,       # re-check each trip at most this often
     "google_insights": True,        # 1 extra search per trip for Google's typical price range
+    # Deal feeds (RSS from deal sites): a second signal next to our own scans
+    "feeds_enabled": True,
+    "feed_urls": ["https://www.fly4free.com/feed/", "https://www.secretflying.com/feed/"],
+    "feeds_interval_minutes": 60,
+    "feeds_include_uk": True,       # also show "from the UK" posts that don't name London
 }
 
 SCHEMA = """
@@ -62,6 +67,11 @@ CREATE TABLE IF NOT EXISTS offers (
   google_level TEXT, google_low REAL, google_high REAL, google_checked_at TEXT);
 CREATE TABLE IF NOT EXISTS api_usage (
   day TEXT NOT NULL, provider TEXT NOT NULL, searches INTEGER NOT NULL, PRIMARY KEY (day, provider));
+CREATE TABLE IF NOT EXISTS feed_items (
+  id INTEGER PRIMARY KEY, guid TEXT NOT NULL UNIQUE, feed TEXT NOT NULL, title TEXT NOT NULL, link TEXT,
+  published_at TEXT, summary TEXT, categories TEXT NOT NULL DEFAULT '[]', price REAL, currency TEXT,
+  origin_match TEXT NOT NULL, destination TEXT, status TEXT NOT NULL DEFAULT 'new',
+  first_seen TEXT NOT NULL, last_seen TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS offers_scope ON offers (scope, active);
 CREATE TABLE IF NOT EXISTS scans (
   id INTEGER PRIMARY KEY, scope TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
@@ -378,6 +388,75 @@ class Store:
                           "SUM(interesting AND status='new') AS unread FROM offers "
                           "WHERE active=1 AND watch_id IS NOT NULL AND status!='dismissed' GROUP BY watch_id")
         return {r["watch_id"]: r for r in rows}
+
+    # --- deal feeds -------------------------------------------------------------------------
+
+    def upsert_feed_items(self, items: Iterable[Any], now: str) -> int:
+        """Store feed posts (FeedItem); returns how many were new. Posts that are not about
+        London (or the UK) are stored as 'seen' so they never count as unread."""
+        new = 0
+        with self.lock:
+            for i in items:
+                exists = self.db.execute("SELECT 1 FROM feed_items WHERE guid=?", (i.guid,)).fetchone()
+                status = "new" if i.origin_match in ("london", "uk") else "seen"
+                new += exists is None
+                self.db.execute(
+                    "INSERT INTO feed_items (guid, feed, title, link, published_at, summary, categories, price, "
+                    "currency, origin_match, destination, status, first_seen, last_seen) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(guid) DO UPDATE SET title=excluded.title, "
+                    "price=excluded.price, currency=excluded.currency, summary=excluded.summary, "
+                    "last_seen=excluded.last_seen",
+                    (i.guid, i.feed, i.title, i.link, i.published_at, i.summary, json.dumps(i.categories),
+                     i.price, i.currency, i.origin_match, i.destination, status, now, now))
+            self.db.commit()
+        return new
+
+    @staticmethod
+    def _origins(include_uk: bool, everything: bool = False) -> tuple[str, ...]:
+        return ("london", "uk", "other") if everything else ("london", "uk") if include_uk else ("london",)
+
+    def feed_items(self, *, origins: tuple[str, ...] = ("london", "uk"), include_dismissed: bool = False,
+                   limit: int = 200) -> list[dict[str, Any]]:
+        where = [f"origin_match IN ({', '.join('?' * len(origins))})"]
+        if not include_dismissed:
+            where.append("status!='dismissed'")
+        rows = self._rows(f"SELECT * FROM feed_items WHERE {' AND '.join(where)} "
+                          f"ORDER BY COALESCE(published_at, first_seen) DESC LIMIT ?", [*origins, limit])
+        for r in rows:
+            r["categories"] = json.loads(r["categories"])
+        return rows
+
+    def set_feed_status(self, fid: int, status: str) -> bool:
+        with self.lock:
+            n = self.db.execute("UPDATE feed_items SET status=? WHERE id=?", (status, fid)).rowcount
+            self.db.commit()
+        return n > 0
+
+    def mark_feed_seen(self) -> int:
+        with self.lock:
+            n = self.db.execute("UPDATE feed_items SET status='seen' WHERE status='new'").rowcount
+            self.db.commit()
+        return n
+
+    def feed_unread(self, origins: tuple[str, ...]) -> int:
+        rows = self._rows(f"SELECT COUNT(*) AS n FROM feed_items WHERE status='new' "
+                          f"AND origin_match IN ({', '.join('?' * len(origins))})", origins)
+        return int(rows[0]["n"])
+
+    def prune_feed_items(self, before: str) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM feed_items WHERE last_seen < ?", (before,))
+            self.db.commit()
+
+    def cheapest_to(self, destinations: Iterable[str]) -> dict[str, dict[str, Any]]:
+        """Our own cheapest active fare (any scope) to each destination code."""
+        codes = list(dict.fromkeys(destinations))
+        if not codes:
+            return {}
+        rows = self._rows(f"SELECT * FROM (SELECT destination, price, currency, depart_date, return_date, source, "
+                          f"ROW_NUMBER() OVER (PARTITION BY destination ORDER BY price) AS rn FROM offers "
+                          f"WHERE active=1 AND destination IN ({', '.join('?' * len(codes))})) WHERE rn=1", codes)
+        return {r["destination"]: r for r in rows}
 
     # --- scans ------------------------------------------------------------------------------
 

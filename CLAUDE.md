@@ -18,6 +18,8 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   never hit the real API from tests.
 - Travelpayouts prices are cached/indicative: label them as such, offer the Duffel live check.
 - Demo data must always be labelled as demo in the UI.
+- Deal feeds: plain RSS requests with our own honest User-Agent, at most hourly, back off a day on
+  401/403/404. Never spoof a browser UA to get past a refusal. Feed prices are "price in the post".
 - API reports whether keys are set, never their values.
 
 ## Checks
@@ -30,4 +32,4 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
 ## Ideas not built yet
 - Notifications (Windows toast / email / hub notification) for new great deals and watch hits.
 - Per-airline low-fare calendars (Ryanair/easyJet/Wizz) as extra providers.
-- Deal feeds (Secret Flying RSS) as a second signal.
+- Gmail ingest of Google Flights / Skyscanner price-alert emails (free Google prices, no SerpApi quota).

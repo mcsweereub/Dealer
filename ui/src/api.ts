@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import type { Offer, Place, ScanState, Settings, Status, Watch, WatchInput } from "./types";
+import type { FeedsStatus, Offer, Place, ScanState, Settings, SpottedItem, Status, Watch, WatchInput } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -51,6 +51,12 @@ export function createApi(base: string, token?: string) {
     scan: (scope = "all") => call<{ scan: ScanState }>("POST", "/api/scan", { scope }),
     settings: () => get<{ settings: Settings; defaults: Settings }>("/api/settings"),
     saveSettings: (s: Partial<Settings>) => call<{ settings: Settings }>("PUT", "/api/settings", s),
+    spotted: (show: string) => get<{ items: SpottedItem[] }>("/api/spotted", { show }),
+    setSpottedStatus: (id: number, status: SpottedItem["status"]) =>
+      call<{ ok: boolean }>("POST", `/api/spotted/${id}/status`, { status }),
+    markSpottedSeen: () => call<{ updated: number }>("POST", "/api/spotted/mark-seen"),
+    refreshFeeds: () =>
+      call<{ fetched: number; new: number; errors: string[]; skipped: string[]; feeds: FeedsStatus }>("POST", "/api/feeds/refresh"),
     places: (q: string) => get<{ places: Place[]; regions: string[]; london: Record<string, string> }>("/api/places", { q }),
   };
 }

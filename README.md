@@ -8,6 +8,9 @@ Finds flight deals out of London. It does two jobs:
 - **My trips (watches).** You list the trips you want this year, for example "Lisbon or Porto, leaving
   in April, 3–5 nights, under £90, from Gatwick or Stansted". Every scan checks them, and you see
   anything under budget or well below the typical price.
+- **Spotted.** It reads deal sites' RSS feeds (Fly4free, Secret Flying) for error fares and flash
+  sales out of London, flags posts that match one of your trips, and shows Dealer's own cheapest fare to
+  the same place next to each one.
 
 It runs as a standalone Windows app, and it also plugs into the hub as a tab, using the same hub contract
 as [TheInformantGUI](../TheInformantGUI).
@@ -17,6 +20,7 @@ src/dealer/
   providers/      fare sources behind one Fare shape: travelpayouts (discovery + trips),
                   serpapi (Google Flights), duffel (live check), demo (made-up fares, no key needed)
   google_checks.py  budgeted Google Flights checks of your trips (calendar + typical price range)
+  feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
                   ScanJobs = one scan at a time + a timer while the backend runs
   scoring.py      what counts as a deal (median of recent prices for the route)
@@ -67,6 +71,7 @@ uv run dealer-scan -q
 | Travelpayouts / Aviasales Data API (`/aviasales/v3/prices_for_dates`) | discovery sweeps and watches | free token | **Cached** prices from searches people ran recently, so they're indicative: confirm before booking. One call covers "LON → anywhere, whole month". |
 | Google Flights via SerpApi (`google_flights_calendar`, `google_flights`) | your trips, and "Live price" | free plan: 250 searches/month | Optional. Real Google prices plus Google's typical price range and low/typical/high verdict. Budgeted, see below. |
 | Duffel offer requests | "Live price" when there's no SerpApi key | searching is free | Optional. Never books anything. |
+| Deal-site RSS (Fly4free, Secret Flying, any RSS/Atom URL) | Spotted | free | Posts by people who hunt error fares. One plain request per feed per hour, honest user agent; a feed that refuses (401/403/404) is retried after a day. Secret Flying may refuse automated readers. |
 | Demo | trying the app with no key | – | Made-up fares, labelled as demo data in the UI. |
 
 Options that don't work: Amadeus Self-Service shut down on 17 July 2026, Kiwi Tequila is invite-only,
@@ -98,6 +103,21 @@ Both stop only when SerpApi reports no searches left. Usage shows in the sidebar
 
 Trips set to "anywhere" are skipped, because Google needs a destination. Discovery stays on
 Travelpayouts.
+
+## Spotted (deal feeds)
+
+Every `feeds_interval_minutes` (60) while the backend runs, and on each `dealer-scan`, Dealer reads the
+feeds in Settings. From each post it takes:
+
+- **price**: the first £/€/$ amount in the title (or the description),
+- **departure**: "london" if the title, tags or description name London or a London airport, "uk" if
+  they only say UK (shown unless you turn that off), otherwise "other" (hidden by default, never unread),
+- **destination**: the place named after the last "to" in the title, then tags like "london to jamaica",
+  matched against `places.py` (place names, countries and a few aliases).
+
+Posts without a price and posts that aren't flights (hotels, cruises, insurance, news, new routes) are
+dropped. A post whose destination is in one of your active trips is highlighted. The price is the
+post's, not a quote: open the post and check. Posts are kept for 30 days.
 
 ## How deals are scored
 

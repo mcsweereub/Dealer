@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .. import APP_ID, places, settings
+from ..feeds import FeedJobs, FeedPoller
 from ..google_checks import GoogleChecker
 from ..hubcontract import HubGuard
 from ..providers.base import FareProvider, LivePricer, ProviderError
@@ -89,6 +91,25 @@ class SettingsIn(BaseModel):
     google_monthly_budget: int | None = Field(default=None, ge=0, le=100000)
     google_check_hours: float | None = Field(default=None, ge=1, le=24 * 31)
     google_insights: bool | None = None
+    feeds_enabled: bool | None = None
+    feed_urls: list[str] | None = Field(default=None, max_length=12)
+    feeds_interval_minutes: int | None = Field(default=None, ge=15, le=24 * 60)
+    feeds_include_uk: bool | None = None
+
+    @field_validator("feed_urls")
+    @classmethod
+    def _urls(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        out: list[str] = []
+        for u in (x.strip() for x in v):
+            if not u:
+                continue
+            if not re.match(r"^https?://[^\s/]+\.[^\s]+$", u):
+                raise ValueError(f"'{u}' is not an http(s) feed URL")
+            if u not in out:
+                out.append(u)
+        return out
 
 
 class ScanIn(BaseModel):
@@ -112,8 +133,21 @@ def _decorate(o: dict[str, Any]) -> dict[str, Any]:
 
 def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None,
                google: SerpApiGoogleFlights | None = None, token: str | None = None,
-               static_dir: Path | None = None, auto_scan: bool = True) -> CORSMiddleware:
+               static_dir: Path | None = None, auto_scan: bool = True,
+               feeds: FeedPoller | None = None) -> CORSMiddleware:
     scanner = Scanner(store, provider, google=google)
+    feed_jobs = FeedJobs(feeds, auto=auto_scan) if feeds else None
+
+    def feed_origins() -> tuple[str, ...]:
+        return Store._origins(bool(store.get_settings()["feeds_include_uk"]))
+
+    def feeds_status() -> dict[str, Any] | None:
+        if not feeds:
+            return None
+        cfg = store.get_settings()
+        return {"enabled": cfg["feeds_enabled"], "unread": store.feed_unread(feed_origins()),
+                "last_poll": store.get_kv(FeedPoller.KV_LAST), "next_poll": feeds.next_poll(cfg),
+                "sources": feeds.sources(cfg)}
     account_cache: dict[str, Any] = {}
 
     def google_status() -> dict[str, Any] | None:
@@ -137,6 +171,8 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     async def lifespan(_app: FastAPI):
         yield
         jobs.shutdown()
+        if feed_jobs:
+            feed_jobs.shutdown()
 
     app = FastAPI(title="Dealer API", version=version("dealer"), lifespan=lifespan)
     app.state.jobs = jobs
@@ -153,7 +189,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
             "provider": provider.name, "demo": provider.name == "demo", "cached_prices": provider.cached,
             "keys": {"travelpayouts": bool(settings.travelpayouts_token()), "duffel": bool(settings.duffel_token()),
                      "serpapi": bool(settings.serpapi_key())},
-            "google": google_status(),
+            "google": google_status(), "feeds": feeds_status(),
             "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
             "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),
         }
@@ -227,6 +263,51 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     def history(route: str, days: int = 90) -> dict[str, Any]:
         since = date.today() - timedelta(days=min(days, 400))
         return {"route": route, "daily": store.history_daily(route, since)}
+
+    # --- spotted: deal-site feeds ---------------------------------------------------------
+
+    @app.get("/api/spotted")
+    def spotted(show: Literal["default", "london", "all"] = "default", limit: int = 200) -> dict[str, Any]:
+        """Posts from deal sites, newest first, with your matching trips and our own cheapest fare."""
+        origins = {"london": ("london",), "all": Store._origins(True, everything=True)}.get(show) or feed_origins()
+        rows = store.feed_items(origins=origins, limit=min(limit, 500))
+        ours = store.cheapest_to(r["destination"] for r in rows if r["destination"])
+        watch_dests: dict[str, list[dict[str, Any]]] = {}
+        for w in store.watches():
+            if w["enabled"] and date.fromisoformat(w["depart_to"]) >= date.today():
+                for d in w["destinations"]:
+                    watch_dests.setdefault(places.city_of(d), []).append({"id": w["id"], "name": w["name"]})
+        for r in rows:
+            code = r["destination"]
+            d = places.describe(code) if code else None
+            r["destination_name"] = d["name"] if d else None
+            r["country"] = d["country"] if d else None
+            r["region"] = d["region"] if d else None
+            r["ours"] = ours.get(code) if code else None
+            r["watches"] = watch_dests.get(code, []) if code else []
+        return {"items": rows}
+
+    @app.post("/api/spotted/{fid}/status")
+    def spotted_status(fid: int, body: dict[str, str]) -> dict[str, Any]:
+        st = body.get("status")
+        if st not in ("new", "seen", "dismissed"):
+            raise HTTPException(422, "status must be new, seen or dismissed")
+        if not store.set_feed_status(fid, st):
+            raise HTTPException(404, "no such post")
+        return {"ok": True}
+
+    @app.post("/api/spotted/mark-seen")
+    def spotted_mark_seen() -> dict[str, Any]:
+        return {"updated": store.mark_feed_seen()}
+
+    @app.post("/api/feeds/refresh")
+    def feeds_refresh() -> dict[str, Any]:
+        if not feed_jobs:
+            raise HTTPException(409, "Deal feeds are not available")
+        run = feed_jobs.poll(force=True)
+        assert run is not None
+        return {"fetched": run.fetched, "new": run.new, "errors": run.errors, "skipped": run.skipped,
+                "feeds": feeds_status()}
 
     # --- watches --------------------------------------------------------------------------
 

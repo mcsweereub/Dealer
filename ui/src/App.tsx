@@ -5,9 +5,10 @@ import type { Status, WatchInput } from "./types";
 import { DealsView } from "./views/DealsView";
 import { ExploreView } from "./views/ExploreView";
 import { SettingsView } from "./views/SettingsView";
+import { SpottedView } from "./views/SpottedView";
 import { WatchesView } from "./views/WatchesView";
 
-export type View = "deals" | "explore" | "watches" | "settings";
+export type View = "deals" | "spotted" | "explore" | "watches" | "settings";
 
 /** Shared across views: the backend status, a counter that bumps when a scan finishes,
  *  and a way to open the watch form prefilled (e.g. "watch this destination"). */
@@ -69,6 +70,7 @@ export function App() {
   const c = status?.counts;
   const nav: [View, string, number?][] = [
     ["deals", "Deals", c ? c.watch.unread + c.discover.unread : undefined],
+    ["spotted", "Spotted", status?.feeds?.unread],
     ["explore", "Explore"],
     ["watches", "My trips", c?.watch.unread],
     ["settings", "Settings"],
@@ -99,6 +101,7 @@ export function App() {
         )}
         {error && <div className="dlr-banner dlr-banner-error">Can't reach the Dealer backend: {error}</div>}
         {view === "deals" && <DealsView shell={shell} />}
+        {view === "spotted" && <SpottedView shell={shell} />}
         {view === "explore" && <ExploreView shell={shell} />}
         {view === "watches" && <WatchesView shell={shell} draft={draft} clearDraft={() => setDraft(null)} />}
         {view === "settings" && <SettingsView shell={shell} />}

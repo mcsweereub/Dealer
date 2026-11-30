@@ -110,6 +110,41 @@ export function SettingsView({ shell }: { shell: Shell }) {
         </label>
       </div>
 
+      <h2>Deal feeds</h2>
+      <p className="dlr-muted dlr-small">
+        RSS feeds from deal sites, shown under Spotted. Dealer asks each feed once per interval with a plain request
+        (no scraping); a site that refuses is asked again a day later.
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.feeds_enabled} onChange={(e) => set("feeds_enabled", e.target.checked)} /> Check feeds automatically
+        </label>
+        <label className="dlr-field"><span>Every (minutes)</span>
+          <input className="dlr-num" type="number" min={15} max={1440} value={s.feeds_interval_minutes}
+            onChange={(e) => set("feeds_interval_minutes", Number(e.target.value))} /></label>
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.feeds_include_uk} onChange={(e) => set("feeds_include_uk", e.target.checked)} /> Include “from the UK” posts that don't name London
+        </label>
+      </div>
+      <label className="dlr-field"><span>Feed URLs (one per line)</span>
+        <textarea rows={3} value={s.feed_urls.join("\n")}
+          onChange={(e) => set("feed_urls", e.target.value.split("\n"))} /></label>
+      {(st?.feeds?.sources ?? []).length > 0 && (
+        <table className="dlr-table">
+          <thead><tr><th>Feed</th><th>Last read</th><th>Posts</th><th>Flight deals</th><th>Problem</th></tr></thead>
+          <tbody>
+            {st!.feeds!.sources.map((f) => (
+              <tr key={f.url}>
+                <td title={f.url}>{f.name}</td>
+                <td>{f.ok_at ? when(f.ok_at) : "never"}</td>
+                <td>{f.items ?? "–"}</td><td>{f.deals ?? "–"}</td>
+                <td className={f.error ? "dlr-warn" : ""}>{f.error ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
       <h2>What counts as a deal</h2>
       <div className="dlr-row">
         <label className="dlr-field"><span>Good: at least % below typical</span>

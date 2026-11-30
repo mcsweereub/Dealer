@@ -113,6 +113,7 @@ export interface Status {
   cached_prices: boolean;
   keys: { travelpayouts: boolean; duffel: boolean; serpapi: boolean };
   google: GoogleBudget | null;
+  feeds: FeedsStatus | null;
   live_check: boolean;
   live_source: string | null;
   scan: ScanState;
@@ -140,6 +141,51 @@ export interface Settings {
   google_monthly_budget: number;
   google_check_hours: number;
   google_insights: boolean;
+  feeds_enabled: boolean;
+  feed_urls: string[];
+  feeds_interval_minutes: number;
+  feeds_include_uk: boolean;
+}
+
+export interface FeedSource {
+  url: string;
+  name: string;
+  ok_at?: string | null;
+  error?: string | null;
+  error_at?: string | null;
+  refused_at?: string | null;
+  items?: number;
+  deals?: number;
+}
+
+export interface FeedsStatus {
+  enabled: boolean;
+  unread: number;
+  last_poll: string | null;
+  next_poll: string | null;
+  sources: FeedSource[];
+}
+
+/** A post from a deal site's feed. */
+export interface SpottedItem {
+  id: number;
+  feed: string;
+  title: string;
+  link: string | null;
+  published_at: string | null;
+  summary: string | null;
+  categories: string[];
+  price: number | null;
+  currency: string | null;
+  origin_match: "london" | "uk" | "other";
+  destination: string | null;
+  destination_name: string | null;
+  country: string | null;
+  region: string | null;
+  status: "new" | "seen" | "dismissed";
+  first_seen: string;
+  ours: { price: number; currency: string; depart_date: string; return_date: string | null; source: string } | null;
+  watches: { id: number; name: string }[];
 }
 
 export interface GoogleBudget {

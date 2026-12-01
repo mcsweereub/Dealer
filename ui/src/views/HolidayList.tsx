@@ -45,11 +45,27 @@ function BreakRow({ b, open, onOpen, scanned }: { b: HolidayBreak; open: Offer |
       <h3>
         {b.name} <span className="dlr-muted dlr-small">{day(b.start)} – {day(b.end)} · {b.days} days off</span>
       </h3>
-      {b.trips.length === 0 ? (
-        <p className="dlr-muted dlr-small">{scanned ? "No fares found for these dates yet." : "Run a scan to search these dates."}</p>
-      ) : (
+      <Tiles trips={b.trips} open={open} onOpen={onOpen} scanned={scanned} />
+      {b.stretch.map((s) => (
+        <div key={s.side} className="dlr-stretch">
+          <h4 className="dlr-small">
+            Stretch it: {leave(s.leave)} {s.side} → {s.days} days off{" "}
+            <span className="dlr-muted">({day(s.start)} – {day(s.end)})</span>
+          </h4>
+          <Tiles trips={s.trips} open={open} onOpen={onOpen} scanned={scanned} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Tiles({ trips, open, onOpen, scanned }: { trips: Offer[]; open: Offer | null; onOpen: (o: Offer) => void; scanned: boolean }) {
+  if (trips.length === 0) {
+    return <p className="dlr-muted dlr-small">{scanned ? "No fares found for these dates yet." : "Run a scan to search these dates."}</p>;
+  }
+  return (
         <div className="dlr-grid">
-          {b.trips.map((o) => (
+          {trips.map((o) => (
             <button key={o.id} className={`dlr-tile ${open?.id === o.id ? "on" : ""}`} onClick={() => onOpen(o)}>
               <div className="dlr-tile-top">
                 <div>
@@ -67,7 +83,5 @@ function BreakRow({ b, open, onOpen, scanned }: { b: HolidayBreak; open: Offer |
             </button>
           ))}
         </div>
-      )}
-    </section>
   );
 }

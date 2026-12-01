@@ -93,6 +93,24 @@ class Break:
         return [(d, r) for d in (self.start - timedelta(days=1), self.start)
                 for r in (self.end, self.end + timedelta(days=1))]
 
+    def stretched(self, leave: int) -> list[tuple[str, date, date]]:
+        """Add `leave` working days before or after the break, plus any days off they then run into.
+        Returns [(side, first day off, last day off)]; you'd fly on the first and last day."""
+        out: list[tuple[str, date, date]] = []
+        if leave <= 0:
+            return out
+        for side, step in (("before", -1), ("after", 1)):
+            d, used = (self.start if step < 0 else self.end), 0
+            while True:
+                nxt = d + timedelta(days=step)
+                if is_workday(nxt):
+                    if used == leave:
+                        break
+                    used += 1
+                d = nxt
+            out.append((side, d, self.end) if step < 0 else (side, self.start, d))
+        return out
+
     def covers(self, depart: date, ret: date) -> bool:
         return self.start - timedelta(days=1) <= depart <= self.start and self.end <= ret <= self.end + timedelta(days=1)
 

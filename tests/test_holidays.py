@@ -37,13 +37,19 @@ def test_breaks_and_leave():
     assert leave_days(date(2027, 3, 25), date(2027, 3, 30)) == 2
     assert leave_days(date(2027, 3, 25), date(2027, 3, 30), count_travel_days=False) == 0
     assert leave_days(date(2027, 3, 22), date(2027, 3, 29)) == 4  # Mon-Thu, then the long weekend
+    # 4 days' leave turns Easter into 10 days off either side; Christmas runs on into New Year.
+    assert easter_break.stretched(4) == [("before", date(2027, 3, 20), date(2027, 3, 29)),
+                                         ("after", date(2027, 3, 26), date(2027, 4, 4))]
+    assert bs[0].stretched(3)[1] == ("after", date(2026, 12, 25), date(2027, 1, 3))
+    assert all(leave_days(d, r) == 4 for _, d, r in easter_break.stretched(4)) and bs[0].stretched(0) == []
 
 
 def test_plan_holidays_exact_dates_and_ryanair_skips_them():
     cfg = {**SETTINGS_DEFAULTS, "discover_months": 6}
     p = plan_holidays(cfg, TODAY)
-    assert p and p.scope == "holiday" and len(p.queries) == 20
+    assert p and p.scope == "holiday" and len(p.queries) == 30  # 4 per break + 2 stretched
     q = p.queries[0]
+    assert len(plan_holidays({**cfg, "holidays_stretch_leave": 0}, TODAY).queries) == 20
     assert (q.depart, q.return_at, q.min_nights) == ("2026-12-24", "2026-12-28", 4)
     assert plan_holidays({**cfg, "holidays_enabled": False}, TODAY) is None
     assert plan_holidays({**cfg, "discover_trip": "oneway"}, TODAY) is None
@@ -71,6 +77,11 @@ def test_scan_and_api_group_trips_by_break():
             for t in b["trips"]:
                 assert b["start"] >= t["depart_date"] and t["return_date"] >= b["end"]
                 assert t["days_away"] >= b["days"] and 0 <= t["leave_days"] <= 2
+        stretched = [s for b in body["breaks"] for s in b["stretch"]]
+        assert stretched and all(s["leave"] == 4 for s in stretched) and any(s["trips"] for s in stretched)
+        for s in stretched:
+            for t in s["trips"]:
+                assert (t["depart_date"], t["return_date"]) == (s["start"], s["end"]) and t["leave_days"] <= 4
         assert all(o["scope"] != "holiday" for o in c.get("/api/deals").json()["deals"])
         c.put("/api/settings", json={"leave_count_travel_days": False})
         assert all(t["leave_days"] == 0 for b in c.get("/api/holidays").json()["breaks"] for t in b["trips"])

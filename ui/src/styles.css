@@ -189,3 +189,5 @@
 
 .dlr .dlr-break { margin: 18px 0 8px; }
 .dlr .dlr-break h3 { margin: 0 0 8px; font-size: 1rem; }
+.dlr .dlr-stretch { margin: 10px 0 0 12px; padding-left: 10px; border-left: 2px solid var(--dlr-line); }
+.dlr .dlr-stretch h4 { margin: 4px 0 8px; font-weight: 600; }

@@ -65,6 +65,7 @@ export interface HolidayBreak {
   end: string;
   days: number;
   trips: Offer[];
+  stretch: { side: "before" | "after"; start: string; end: string; days: number; leave: number; trips: Offer[] }[];
 }
 
 export interface PositioningCombo {
@@ -171,6 +172,7 @@ export interface Settings {
   positioning_hubs: string[];
   positioning_months: number;
   holidays_enabled: boolean;
+  holidays_stretch_leave: number;
   airport_costs: Record<string, number>;
   leave_count_travel_days: boolean;
   google_enabled: boolean;

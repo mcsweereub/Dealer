@@ -46,6 +46,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     # Bank holidays: trips around each England & Wales bank-holiday break in the discovery window
     "holidays_enabled": True,
     "leave_count_travel_days": True,  # a trip's first and last day need leave if they're workdays
+    "holidays_stretch_leave": 4,      # also search each break stretched by this many days' leave (0 = off)
     # What getting to each London airport and back costs you (GBP per person), e.g. {"STN": 20}
     "airport_costs": {},
     # Ryanair fare finder (unofficial endpoint, opt-in): live fares from these airports

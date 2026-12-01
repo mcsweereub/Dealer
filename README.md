@@ -140,6 +140,11 @@ answers whole-month searches, so it isn't asked. These fares live in scope `holi
 deals, and appear grouped by break with the cheapest trip to each place. Every return fare also shows
 days away and the annual leave it needs (`leave_count_travel_days`: travel days on workdays count).
 
+Stretching: with `holidays_stretch_leave` (4) each break is also searched as the longest run of days
+off that many days' leave buys, once with the leave before the break and once after, following on into
+any weekend or bank holiday it reaches (Easter + 4 days = 10 days off; Christmas + 3 days runs into New
+Year). That's 2 more searches per break; 0 turns it off.
+
 ## Spotted (deal feeds)
 
 Every `feeds_interval_minutes` (60) while the backend runs, and on each `dealer-scan`, Dealer reads the

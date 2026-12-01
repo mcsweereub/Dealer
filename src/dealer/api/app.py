@@ -90,6 +90,7 @@ class SettingsIn(BaseModel):
     watch_drop_alert: float | None = Field(default=None, ge=0, lt=1)
     positioning_enabled: bool | None = None
     holidays_enabled: bool | None = None
+    holidays_stretch_leave: int | None = Field(default=None, ge=0, le=10)
     airport_costs: dict[str, float] | None = None
     leave_count_travel_days: bool | None = None
     positioning_hubs: list[str] | None = Field(default=None, max_length=5)
@@ -325,17 +326,25 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         rows = [_decorate(r, travel, cfg["airport_costs"])
                 for r in store.offers(scope="holiday", order="price", limit=5000)]
         rows.sort(key=lambda r: (r["door_price"], r["price"]))  # cheapest door to door per place
+        if region:
+            rows = [r for r in rows if r["region"] == region]
+        limit = max(1, min(per_break, 100))
+
+        def cheapest(match: Any) -> list[dict[str, Any]]:
+            best: dict[str, dict[str, Any]] = {}
+            for r in rows:  # cheapest first, so the first per place wins
+                if match(date.fromisoformat(r["depart_date"]), date.fromisoformat(r["return_date"])):
+                    best.setdefault(r["destination"], r)
+            return list(best.values())[:limit]
+
+        leave = int(cfg["holidays_stretch_leave"] or 0)
         out = []
         for b in holidays.breaks(today, until):
-            best: dict[str, dict[str, Any]] = {}
-            for r in rows:
-                if region and r["region"] != region:
-                    continue
-                if b.covers(date.fromisoformat(r["depart_date"]), date.fromisoformat(r["return_date"])):
-                    best.setdefault(r["destination"], r)  # rows are cheapest first
-            trips = list(best.values())[:max(1, min(per_break, 100))]
+            stretch = [{"side": side, "start": d.isoformat(), "end": r.isoformat(), "days": (r - d).days + 1,
+                        "leave": leave, "trips": cheapest(lambda dd, rr, d=d, r=r: (dd, rr) == (d, r))}
+                       for side, d, r in b.stretched(leave)]
             out.append({"name": b.name, "start": b.start.isoformat(), "end": b.end.isoformat(), "days": b.days,
-                        "trips": trips})
+                        "trips": cheapest(b.covers), "stretch": stretch})
         return {"breaks": out, "enabled": cfg["holidays_enabled"],
                 "count_travel_days": cfg["leave_count_travel_days"]}
 

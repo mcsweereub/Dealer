@@ -136,6 +136,15 @@ export function SettingsView({ shell }: { shell: Shell }) {
         </label>
         <span className="dlr-muted dlr-small">Untick if you fly after work on the way out and back the night before work.</span>
       </div>
+      <div className="dlr-row">
+        <label className="dlr-field"><span>Stretch each break by (days' leave)</span>
+          <input className="dlr-num" type="number" min={0} max={10} value={s.holidays_stretch_leave} disabled={!s.holidays_enabled}
+            onChange={(e) => set("holidays_stretch_leave", Number(e.target.value))} /></label>
+        <span className="dlr-muted dlr-small">
+          Also searches the longest run of days off that much leave buys, before and after each break (2 more searches
+          per break). 4 turns Easter into 10 days off. 0 turns it off.
+        </span>
+      </div>
 
       <h3 className="dlr-small">Ryanair fare finder</h3>
       <p className="dlr-muted dlr-small">

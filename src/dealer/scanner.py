@@ -105,15 +105,17 @@ def plan_holidays(cfg: dict[str, Any], today: date) -> Planned | None:
         return None
     until = add_months(today, max(1, int(cfg["discover_months"]))) - timedelta(days=1)
     bs = holiday_breaks(today, until)
+    stretch = {(d, r) for b in bs for _, d, r in b.stretched(int(cfg["holidays_stretch_leave"] or 0))}
+    pairs = list(dict.fromkeys([p for b in bs for p in b.trip_dates()] + sorted(stretch)))
     queries = [FareQuery(origin=o, depart=d.isoformat(), return_at=r.isoformat(),
                          direct=bool(cfg["discover_direct_only"]), min_nights=(r - d).days, max_nights=(r - d).days)
-               for o in cfg["origins"] or ["LON"] for b in bs for d, r in b.trip_dates() if d > today]
+               for o in cfg["origins"] or ["LON"] for d, r in pairs if d > today]
     cap = cfg["discover_max_price"]
 
     def accept(f: Fare) -> bool:
-        if f.return_date is None or f.depart_date <= today:
+        if f.return_date is None or f.depart_date <= today or (cap is not None and f.price > cap):
             return False
-        return any(b.covers(f.depart_date, f.return_date) for b in bs) and (cap is None or f.price <= cap)
+        return (f.depart_date, f.return_date) in stretch or any(b.covers(f.depart_date, f.return_date) for b in bs)
 
     return Planned("holiday", None, queries, accept) if queries else None
 

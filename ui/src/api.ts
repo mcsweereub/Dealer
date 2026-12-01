@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import type { FeedsStatus, Notification, Offer, PositioningCombo, Place, ScanState, Settings, SpottedItem, Status, Watch, WatchInput } from "./types";
+import type { FeedsStatus, HolidayBreak, Notification, Offer, PositioningCombo, Place, ScanState, Settings, SpottedItem, Status, Watch, WatchInput } from "./types";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -39,6 +39,8 @@ export function createApi(base: string, token?: string) {
     status: () => get<Status>("/api/status"),
     deals: (q: Query) => get<{ deals: Offer[] }>("/api/deals", q),
     explore: (q: Query) => get<{ destinations: Offer[] }>("/api/explore", q),
+    holidays: (q: Query) =>
+      get<{ breaks: HolidayBreak[]; enabled: boolean; count_travel_days: boolean }>("/api/holidays", q),
     positioning: (q: Query) => get<{ combos: PositioningCombo[]; hubs: string[] }>("/api/positioning", q),
     offers: (q: Query) => get<{ offers: Offer[] }>("/api/offers", q),
     history: (route: string) => get<{ daily: { day: string; price: number; n: number }[] }>("/api/history", { route }),

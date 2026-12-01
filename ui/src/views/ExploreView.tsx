@@ -4,6 +4,7 @@ import { useApi, useLoad } from "../api";
 import { day, isoDate, monthName, nextMonths, nights, pct, price, stops } from "../format";
 import type { Offer } from "../types";
 import { FareCard } from "./FareCard";
+import { HolidayList } from "./HolidayList";
 import { PositioningList } from "./PositioningList";
 
 const REGIONS = ["Europe", "Middle East & Africa", "Asia", "North America", "Caribbean & Latin America", "Oceania"];
@@ -16,7 +17,7 @@ export function ExploreView({ shell }: { shell: Shell }) {
   const [maxPrice, setMaxPrice] = useState("");
   const [length, setLength] = useState("any");
   const [sort, setSort] = useState<"price" | "value" | "saving">("price");
-  const [mode, setMode] = useState<"london" | "hub">("london");
+  const [mode, setMode] = useState<"london" | "hub" | "holiday">("london");
   const [open, setOpen] = useState<Offer | null>(null);
   const [lo, hi] = ({ any: [undefined, undefined], weekend: [1, 4], week: [5, 9], long: [10, 30] } as const)[
     length as "any" | "weekend" | "week" | "long"
@@ -54,27 +55,29 @@ export function ExploreView({ shell }: { shell: Shell }) {
       </header>
       <div className="dlr-toolbar">
         <div className="dlr-seg" role="tablist">
-          {([["london", "From London"], ["hub", "Via a hub"]] as const).map(([k, label]) => (
+          {([["london", "From London"], ["holiday", "Bank holidays"], ["hub", "Via a hub"]] as const).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={mode === k} className={mode === k ? "on" : ""} onClick={() => setMode(k)}
-              title={k === "hub" ? "Long-haul from Dublin, Amsterdam… plus a cheap flight there" : undefined}>
+              title={k === "hub" ? "Long-haul from Dublin, Amsterdam… plus a cheap flight there"
+                : k === "holiday" ? "Trips around each bank-holiday weekend, with the leave they use" : undefined}>
               {label}
             </button>
           ))}
         </div>
-        <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Departure month">
+        {mode !== "holiday" && <select value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Departure month">
           <option value="">Any month</option>
           {nextMonths(12).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
-        </select>
-        <select value={length} onChange={(e) => setLength(e.target.value)} aria-label="Trip length">
+        </select>}
+        {mode === "london" && <select value={length} onChange={(e) => setLength(e.target.value)} aria-label="Trip length">
           <option value="any">Any length</option>
           <option value="weekend">Weekend (1–4 nights)</option>
           <option value="week">About a week (5–9)</option>
           <option value="long">Longer (10+)</option>
-        </select>
+        </select>}
         <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region">
           <option value="">Anywhere</option>
           {REGIONS.map((r) => <option key={r}>{r}</option>)}
         </select>
+        {mode === "london" && <>
         <input className="dlr-num" type="number" min={0} placeholder="Max £" value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)} aria-label="Maximum price" />
         <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label="Sort"
@@ -84,7 +87,9 @@ export function ExploreView({ shell }: { shell: Shell }) {
           <option value="saving">Biggest saving</option>
         </select>
         <span className="dlr-muted dlr-small">{loading ? "Loading…" : `${rows.length} destinations`}</span>
+        </>}
       </div>
+      {mode === "holiday" && <HolidayList shell={shell} region={region} />}
       {mode === "hub" && <PositioningList shell={shell} month={month} region={region} />}
       {mode === "london" && error && <p className="dlr-error">{error}</p>}
       {mode === "london" && !loading && rows.length === 0 && (

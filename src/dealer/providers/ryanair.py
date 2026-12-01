@@ -115,7 +115,8 @@ class RyanairFares:
         return bool(cfg.get("ryanair_enabled") and cfg.get("ryanair_airports"))
 
     def supports(self, q: FareQuery, cfg: dict[str, Any]) -> bool:
-        return bool(self.airports_for(q, cfg["ryanair_airports"]))
+        # Whole months only: exact-date searches (bank holidays) would mean many more calls.
+        return len(q.depart) == 7 and bool(self.airports_for(q, cfg["ryanair_airports"]))
 
     def search(self, q: FareQuery, cfg: dict[str, Any]) -> list[Fare]:
         win = _window(q.depart, self.today())

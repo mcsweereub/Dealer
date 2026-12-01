@@ -102,6 +102,21 @@ export function SettingsView({ shell }: { shell: Shell }) {
             onChange={(e) => set("positioning_months", Number(e.target.value))} /></label>
       </div>
 
+      <h3 className="dlr-small">Bank holidays (Explore → Bank holidays)</h3>
+      <p className="dlr-muted dlr-small">
+        Exact-date searches around each England &amp; Wales bank-holiday break in your discovery window: 4 per break with
+        each full scan. Fare cards everywhere show the annual leave a trip needs.
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.holidays_enabled} onChange={(e) => set("holidays_enabled", e.target.checked)} /> Search bank-holiday breaks
+        </label>
+        <label className="dlr-inline dlr-check">
+          <input type="checkbox" checked={s.leave_count_travel_days} onChange={(e) => set("leave_count_travel_days", e.target.checked)} /> Travel days need leave
+        </label>
+        <span className="dlr-muted dlr-small">Untick if you fly after work on the way out and back the night before work.</span>
+      </div>
+
       <h3 className="dlr-small">Ryanair fare finder</h3>
       <p className="dlr-muted dlr-small">
         Live Ryanair fares from the endpoint behind ryanair.com's own fare finder. It isn't an official API, so it's off

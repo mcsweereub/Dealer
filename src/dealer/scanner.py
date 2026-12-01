@@ -18,6 +18,7 @@ from typing import Any
 
 from .google_checks import PROVIDER as GOOGLE_PROVIDER
 from .google_checks import GoogleChecker, google_grade
+from .holidays import breaks as holiday_breaks
 from .places import LONDON_AIRPORTS, city_of, region_of
 from .providers.base import Fare, FareProvider, FareQuery, LivePricer, ProviderError
 from .providers.serpapi import SerpApiGoogleFlights
@@ -97,6 +98,26 @@ def plan_positioning(cfg: dict[str, Any], today: date) -> list[Planned]:
     return plans
 
 
+def plan_holidays(cfg: dict[str, Any], today: date) -> Planned | None:
+    """Exact-date returns around each bank-holiday break: leave the day before or the first day off,
+    come back on the last day or the day after (4 searches per break and origin)."""
+    if not cfg["holidays_enabled"] or cfg["discover_trip"] == "oneway":
+        return None
+    until = add_months(today, max(1, int(cfg["discover_months"]))) - timedelta(days=1)
+    bs = holiday_breaks(today, until)
+    queries = [FareQuery(origin=o, depart=d.isoformat(), return_at=r.isoformat(),
+                         direct=bool(cfg["discover_direct_only"]), min_nights=(r - d).days, max_nights=(r - d).days)
+               for o in cfg["origins"] or ["LON"] for b in bs for d, r in b.trip_dates() if d > today]
+    cap = cfg["discover_max_price"]
+
+    def accept(f: Fare) -> bool:
+        if f.return_date is None or f.depart_date <= today:
+            return False
+        return any(b.covers(f.depart_date, f.return_date) for b in bs) and (cap is None or f.price <= cap)
+
+    return Planned("holiday", None, queries, accept) if queries else None
+
+
 def plan_watch(w: dict[str, Any], today: date) -> Planned | None:
     start = max(date.fromisoformat(w["depart_from"]), today + timedelta(days=1))
     end = date.fromisoformat(w["depart_to"])
@@ -167,6 +188,8 @@ class Scanner:
             plans.append(plan_discover(cfg, today))
         if scope in ("all", "discover", "positioning"):
             plans.extend(plan_positioning(cfg, today))
+        if scope in ("all", "discover", "holidays") and (h := plan_holidays(cfg, today)):
+            plans.append(h)
         if scope in ("all", "watches") or scope.startswith("watch:"):
             only = int(scope.split(":", 1)[1]) if scope.startswith("watch:") else None
             for w in self.store.watches():
@@ -247,7 +270,7 @@ class Scanner:
                 self.store.upsert_offer(p.scope, p.watch_id, f, s, ub, started,
                                         drop_alert=float(cfg["watch_drop_alert"] or 0) or None)
                 res.fares += 1
-                res.deals += bool(s.grade or ub) and not p.scope.startswith("position:")
+                res.deals += bool(s.grade or ub) and not p.scope.startswith("position:") and p.scope != "holiday"
         self.store.commit()
         # Offers not seen again in a scope whose searches all succeeded have gone.
         for p, _, clean in collected:

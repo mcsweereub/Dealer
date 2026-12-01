@@ -24,6 +24,7 @@ src/dealer/
   feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
   mail.py         price-alert emails over IMAP (read-only) -> Spotted posts
   notify.py       alerts after scans/feed checks: stored notifications + one Windows toast per batch
+  holidays.py     England & Wales bank holidays, the breaks they make, annual leave a trip needs
   positioning.py  long-haul via a hub (DUB/AMS) + a London <-> hub ticket, when cheaper in total
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
                   ScanJobs = one scan at a time + a timer while the backend runs
@@ -120,6 +121,17 @@ cached data has none, it uses that month's cheapest and marks the pair approxima
 only when it beats the cheapest London fare to the same place (or when there is no London fare to
 compare). These are two separate tickets, and the UI says so. Positioning fares never count as deals
 on their own. Each hub adds 2 Travelpayouts searches per month to a scan.
+
+## Bank holidays (Explore → Bank holidays)
+
+`holidays.py` works out England & Wales bank holidays from the rules (Easter, first/last Mondays,
+substitute days), so nothing is downloaded; one-off holidays such as a coronation aren't known and are
+missed. Each run of days off containing a bank holiday is a break (Easter: Fri–Mon). Each full scan
+searches exact dates around every break in the discovery window: leave the day before or the first
+day, come back on the last day or the day after (4 Travelpayouts searches per break). Ryanair only
+answers whole-month searches, so it isn't asked. These fares live in scope `holiday`, don't count as
+deals, and appear grouped by break with the cheapest trip to each place. Every return fare also shows
+days away and the annual leave it needs (`leave_count_travel_days`: travel days on workdays count).
 
 ## Spotted (deal feeds)
 

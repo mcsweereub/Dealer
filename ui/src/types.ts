@@ -53,6 +53,16 @@ export interface Offer {
   drop: number | null;
   distance_km: number | null;
   pence_per_km: number | null;
+  days_away: number | null;
+  leave_days: number | null;
+}
+
+export interface HolidayBreak {
+  name: string;
+  start: string;
+  end: string;
+  days: number;
+  trips: Offer[];
 }
 
 export interface PositioningCombo {
@@ -158,6 +168,8 @@ export interface Settings {
   positioning_enabled: boolean;
   positioning_hubs: string[];
   positioning_months: number;
+  holidays_enabled: boolean;
+  leave_count_travel_days: boolean;
   google_enabled: boolean;
   google_monthly_budget: number;
   google_check_hours: number;

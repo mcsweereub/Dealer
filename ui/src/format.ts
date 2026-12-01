@@ -61,3 +61,7 @@ export function nextMonths(n: number): string[] {
 export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+/** Annual leave a trip needs: "no leave", "1 day's leave", "2 days' leave". */
+export const leave = (n: number | null) =>
+  n === null ? "" : n === 0 ? "no leave" : n === 1 ? "1 day's leave" : `${n} days' leave`;

@@ -186,3 +186,6 @@
 
 .dlr-clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 6px 0 0; }
 .dlr-table tr.dlr-unread td:nth-child(2) { font-weight: 600; }
+
+.dlr .dlr-break { margin: 18px 0 8px; }
+.dlr .dlr-break h3 { margin: 0 0 8px; font-size: 1rem; }

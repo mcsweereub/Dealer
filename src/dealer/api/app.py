@@ -15,14 +15,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import APP_ID, places, settings
+from .. import APP_ID, holidays, places, settings
 from ..feeds import FeedJobs, FeedPoller
 from ..google_checks import GoogleChecker
 from ..hubcontract import HubGuard
 from ..notify import Notifier, in_quiet_hours
 from ..providers.base import FareProvider, LivePricer, ProviderError
 from ..providers.serpapi import SerpApiGoogleFlights
-from ..scanner import ScanJobs, Scanner
+from ..scanner import ScanJobs, Scanner, add_months
 from ..store import SETTINGS_DEFAULTS, Store
 
 
@@ -89,6 +89,8 @@ class SettingsIn(BaseModel):
     min_samples: int | None = Field(default=None, ge=2, le=100)
     watch_drop_alert: float | None = Field(default=None, ge=0, lt=1)
     positioning_enabled: bool | None = None
+    holidays_enabled: bool | None = None
+    leave_count_travel_days: bool | None = None
     positioning_hubs: list[str] | None = Field(default=None, max_length=5)
     positioning_months: int | None = Field(default=None, ge=1, le=12)
     lookback_days: int | None = Field(default=None, ge=7, le=365)
@@ -158,12 +160,12 @@ class ScanIn(BaseModel):
     @field_validator("scope")
     @classmethod
     def _scope(cls, v: str) -> str:
-        if v in ("all", "discover", "watches", "positioning") or (v.startswith("watch:") and v[6:].isdigit()):
+        if v in ("all", "discover", "watches", "positioning", "holidays") or (v.startswith("watch:") and v[6:].isdigit()):
             return v
-        raise ValueError("scope must be all, discover, watches, positioning or watch:<id>")
+        raise ValueError("scope must be all, discover, watches, positioning, holidays or watch:<id>")
 
 
-def _decorate(o: dict[str, Any]) -> dict[str, Any]:
+def _decorate(o: dict[str, Any], count_travel_days: bool = True) -> dict[str, Any]:
     d = places.describe(o["destination"])
     o["destination_name"], o["country"], o["region"] = d["name"], d["country"], d["region"]
     o["destination_airport_name"] = places.describe(o["destination_airport"])["name"]
@@ -174,6 +176,12 @@ def _decorate(o: dict[str, Any]) -> dict[str, Any]:
     o["pence_per_km"] = round(o["price"] * 100 / (km * (2 if o["return_date"] else 1)), 2) if km else None
     fp = o.get("first_price")
     o["drop"] = round(1 - o["price"] / fp, 3) if fp and o["price"] < fp else None
+    if o["return_date"]:
+        dep, ret = date.fromisoformat(o["depart_date"]), date.fromisoformat(o["return_date"])
+        o["days_away"] = (ret - dep).days + 1
+        o["leave_days"] = holidays.leave_days(dep, ret, count_travel_days)
+    else:
+        o["days_away"] = o["leave_days"] = None
     return o
 
 
@@ -183,6 +191,9 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                feeds: FeedPoller | None = None, notifier: Notifier | None = None,
                extras: list[Any] | None = None) -> CORSMiddleware:
     scanner = Scanner(store, provider, google=google, extras=extras)
+
+    def dec(o: dict[str, Any]) -> dict[str, Any]:
+        return _decorate(o, bool(store.get_settings()["leave_count_travel_days"]))
     collect = notifier.collect if notifier else None
     feed_jobs = FeedJobs(feeds, auto=auto_scan, on_done=collect) if feeds else None
 
@@ -257,7 +268,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                             no_positioning=True,
                             watches_only=kind == "watch", interesting=True, month=month, max_price=max_price,
                             order=sort, limit=min(limit, 1000))
-        rows = [_decorate(r) for r in rows]
+        rows = [dec(r) for r in rows]
         if region:
             rows = [r for r in rows if r["region"] == region]
         return {"deals": rows}
@@ -267,7 +278,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                 min_nights: int | None = None, max_nights: int | None = None,
                 sort: Literal["price", "value", "saving"] = "price") -> dict[str, Any]:
         """The cheapest current fare to each destination from the discovery sweep."""
-        rows = [_decorate(r) for r in store.cheapest_per_destination("discover", month, max_price, min_nights,
+        rows = [dec(r) for r in store.cheapest_per_destination("discover", month, max_price, min_nights,
                                                                       max_nights)]
         if region:
             rows = [r for r in rows if r["region"] == region]
@@ -284,13 +295,35 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
 
         out = combos(store, store.get_settings()["positioning_hubs"], month=month)
         for c in out:
-            _decorate(c["long"])
-            _decorate(c["position"])
+            dec(c["long"])
+            dec(c["position"])
             if c["london"]:
-                _decorate(c["london"])
+                dec(c["london"])
         if region:
             out = [c for c in out if c["long"]["region"] == region]
         return {"combos": out, "hubs": store.get_settings()["positioning_hubs"]}
+
+    @app.get("/api/holidays")
+    def bank_holidays(region: str | None = None, per_break: int = 24) -> dict[str, Any]:
+        """Each bank-holiday break in the discovery window, with the cheapest trip to each place."""
+        cfg = store.get_settings()
+        today = date.today()
+        until = add_months(today, max(1, int(cfg["discover_months"]))) - timedelta(days=1)
+        travel = bool(cfg["leave_count_travel_days"])
+        rows = [_decorate(r, travel) for r in store.offers(scope="holiday", order="price", limit=5000)]
+        out = []
+        for b in holidays.breaks(today, until):
+            best: dict[str, dict[str, Any]] = {}
+            for r in rows:
+                if region and r["region"] != region:
+                    continue
+                if b.covers(date.fromisoformat(r["depart_date"]), date.fromisoformat(r["return_date"])):
+                    best.setdefault(r["destination"], r)  # rows are cheapest first
+            trips = list(best.values())[:max(1, min(per_break, 100))]
+            out.append({"name": b.name, "start": b.start.isoformat(), "end": b.end.isoformat(), "days": b.days,
+                        "trips": trips})
+        return {"breaks": out, "enabled": cfg["holidays_enabled"],
+                "count_travel_days": cfg["leave_count_travel_days"]}
 
     @app.get("/api/offers")
     def offers(route: str | None = None, scope: str | None = None, watch_id: int | None = None,
@@ -299,14 +332,14 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         """All current fares for a route/scope (e.g. other dates on the same route)."""
         rows = store.offers(scope=scope, watch_id=watch_id, route=route, month=month, order=sort, include_dismissed=True,
                             limit=min(limit, 2000))
-        return {"offers": [_decorate(r) for r in rows]}
+        return {"offers": [dec(r) for r in rows]}
 
     @app.get("/api/offers/{oid}")
     def offer(oid: int) -> dict[str, Any]:
         o = store.offer(oid)
         if not o:
             raise HTTPException(404, "no such offer")
-        return {"offer": _decorate(o)}
+        return {"offer": dec(o)}
 
     @app.post("/api/offers/{oid}/status")
     def set_status(oid: int, body: dict[str, str]) -> dict[str, Any]:
@@ -327,7 +360,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         if live is None:
             raise HTTPException(409, "Live checks need DUFFEL_TOKEN in .env")
         try:
-            return {"offer": _decorate(scanner.check_live(live, oid))}
+            return {"offer": dec(scanner.check_live(live, oid))}
         except KeyError:
             raise HTTPException(404, "no such offer") from None
         except ProviderError as e:

@@ -43,6 +43,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "positioning_enabled": True,
     "positioning_hubs": ["DUB", "AMS"],
     "positioning_months": 4,
+    # Bank holidays: trips around each England & Wales bank-holiday break in the discovery window
+    "holidays_enabled": True,
+    "leave_count_travel_days": True,  # a trip's first and last day need leave if they're workdays
     # Ryanair fare finder (unofficial endpoint, opt-in): live fares from these airports
     "ryanair_enabled": False,
     "ryanair_airports": ["STN", "LTN", "LGW"],
@@ -257,7 +260,7 @@ class Store:
             # On a trip, a fare well below what it cost when we first saw it is worth knowing about.
             dropped = bool(watch_id is not None and drop_alert and first and f.price <= first * (1 - drop_alert))
             interesting = bool(s.grade or under_budget or dropped)
-            if scope.startswith("position:"):  # only shown as combinations (Explore -> Via a hub)
+            if scope.startswith("position:") or scope == "holiday":  # shown in their own Explore tabs
                 interesting = False
             fresh = False  # became "new" in this upsert: alert about it again
             if old is None:
@@ -321,7 +324,7 @@ class Store:
         if watches_only:
             where.append("watch_id IS NOT NULL")
         if no_positioning:
-            where.append("scope NOT LIKE 'position:%'")
+            where.append("scope NOT LIKE 'position:%' AND scope!='holiday'")
         if scope:
             where.append("scope=?")
             args.append(scope)

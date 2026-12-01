@@ -53,6 +53,8 @@ class DemoProvider:
                 dep = days[int(_h("day", dest, query.depart, i) * len(days))]
                 nights = 0 if query.one_way else (2 + int(_h("n", dest, dep) * 12) if region == "Europe"
                                                   else 6 + int(_h("n", dest, dep) * 12))
+                if not query.one_way and query.return_at and len(query.return_at) == 10:
+                    nights = (date.fromisoformat(query.return_at) - dep).days
                 ret = None if query.one_way else dep + timedelta(days=nights)
                 base = _BASE[region] * (0.55 if query.one_way else 1.0)
                 if not from_london and region != "Europe":  # e.g. Dublin: no UK air passenger duty

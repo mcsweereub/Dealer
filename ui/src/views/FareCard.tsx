@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useApi } from "../api";
-import { day, nights, pct, price, stops, when } from "../format";
+import { day, leave, nights, pct, price, stops, when } from "../format";
 import type { Offer } from "../types";
 import { PriceChart } from "./PriceChart";
 
@@ -58,6 +58,11 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
               {stops(o.transfers) && ` · ${stops(o.transfers)}`}
               {o.airline && ` · ${o.airline}`}
               {o.distance_km !== null && ` · ${o.distance_km.toLocaleString("en-GB")} km`}
+              {o.leave_days !== null && o.days_away !== null && (
+                <span title="Working days off this trip needs (England & Wales bank holidays count as days off)">
+                  {` · ${o.days_away} days away, ${leave(o.leave_days)}`}
+                </span>
+              )}
             </span>
           </div>
           <div className="dlr-badges">

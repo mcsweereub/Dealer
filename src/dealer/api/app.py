@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import APP_ID, holidays, places, settings
+from .. import APP_ID, costs, holidays, places, settings
 from ..feeds import FeedJobs, FeedPoller
 from ..google_checks import GoogleChecker
 from ..hubcontract import HubGuard
@@ -92,6 +92,8 @@ class SettingsIn(BaseModel):
     holidays_enabled: bool | None = None
     holidays_stretch_leave: int | None = Field(default=None, ge=0, le=10)
     airport_costs: dict[str, float] | None = None
+    bags: Literal["none", "cabin", "hold"] | None = None
+    bag_fees: dict[str, dict[str, float]] | None = Field(default=None, max_length=40)
     leave_count_travel_days: bool | None = None
     positioning_hubs: list[str] | None = Field(default=None, max_length=5)
     positioning_months: int | None = Field(default=None, ge=1, le=12)
@@ -167,14 +169,8 @@ class ScanIn(BaseModel):
         raise ValueError("scope must be all, discover, watches, positioning, holidays or watch:<id>")
 
 
-def ground_cost(o: dict[str, Any], airport_costs: dict[str, float] | None) -> float:
-    """Getting to the (first) departure airport and back; half of that for a one-way."""
-    cost = float((airport_costs or {}).get(o["origin_airport"][:3], 0) or 0)
-    return cost if o["return_date"] else cost / 2
-
-
-def _decorate(o: dict[str, Any], count_travel_days: bool = True,
-              airport_costs: dict[str, float] | None = None) -> dict[str, Any]:
+def _decorate(o: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    cfg = cfg or {}
     d = places.describe(o["destination"])
     o["destination_name"], o["country"], o["region"] = d["name"], d["country"], d["region"]
     o["destination_airport_name"] = places.describe(o["destination_airport"])["name"]
@@ -185,12 +181,12 @@ def _decorate(o: dict[str, Any], count_travel_days: bool = True,
     o["pence_per_km"] = round(o["price"] * 100 / (km * (2 if o["return_date"] else 1)), 2) if km else None
     fp = o.get("first_price")
     o["drop"] = round(1 - o["price"] / fp, 3) if fp and o["price"] < fp else None
-    o["ground_cost"] = ground_cost(o, airport_costs)
-    o["door_price"] = round(o["price"] + o["ground_cost"], 2)
+    o.update(costs.extras(o, cfg))
+    o["airline_code"] = costs.airline_code(o.get("airline"))
     if o["return_date"]:
         dep, ret = date.fromisoformat(o["depart_date"]), date.fromisoformat(o["return_date"])
         o["days_away"] = (ret - dep).days + 1
-        o["leave_days"] = holidays.leave_days(dep, ret, count_travel_days)
+        o["leave_days"] = holidays.leave_days(dep, ret, bool(cfg.get("leave_count_travel_days", True)))
     else:
         o["days_away"] = o["leave_days"] = None
     return o
@@ -204,8 +200,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     scanner = Scanner(store, provider, google=google, extras=extras)
 
     def dec(o: dict[str, Any]) -> dict[str, Any]:
-        cfg = store.get_settings()
-        return _decorate(o, bool(cfg["leave_count_travel_days"]), cfg["airport_costs"])
+        return _decorate(o, store.get_settings())
     collect = notifier.collect if notifier else None
     feed_jobs = FeedJobs(feeds, auto=auto_scan, on_done=collect) if feeds else None
 
@@ -290,9 +285,9 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                 min_nights: int | None = None, max_nights: int | None = None,
                 sort: Literal["price", "value", "saving"] = "price") -> dict[str, Any]:
         """The cheapest current fare to each destination from the discovery sweep."""
-        costs = store.get_settings()["airport_costs"]
-        rows = [dec(r) for r in store.cheapest_per_destination("discover", month, max_price, min_nights,
-                                                                max_nights, airport_costs=costs)]
+        cfg = store.get_settings()
+        rows = [_decorate(r, cfg) for r in store.cheapest_per_destination(
+            "discover", month, max_price, min_nights, max_nights, extra=costs.extra_cost(cfg))]
         if region:
             rows = [r for r in rows if r["region"] == region]
         if sort == "value":  # cheapest per km first; places with no known distance last
@@ -322,10 +317,8 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         cfg = store.get_settings()
         today = date.today()
         until = add_months(today, max(1, int(cfg["discover_months"]))) - timedelta(days=1)
-        travel = bool(cfg["leave_count_travel_days"])
-        rows = [_decorate(r, travel, cfg["airport_costs"])
-                for r in store.offers(scope="holiday", order="price", limit=5000)]
-        rows.sort(key=lambda r: (r["door_price"], r["price"]))  # cheapest door to door per place
+        rows = [_decorate(r, cfg) for r in store.offers(scope="holiday", order="price", limit=5000)]
+        rows.sort(key=lambda r: (r["total_price"], r["price"]))  # cheapest all in, per place
         if region:
             rows = [r for r in rows if r["region"] == region]
         limit = max(1, min(per_break, 100))
@@ -521,6 +514,15 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
             if bad or any(not (0 <= v <= 500) for v in costs.values()):
                 raise HTTPException(422, "airport_costs: London airport codes (LHR, LGW, STN, LTN, LCY, SEN), £0-500")
             changes["airport_costs"] = {k.upper(): round(v, 2) for k, v in costs.items() if v}
+        if "bag_fees" in changes:
+            fees: dict[str, dict[str, float]] = {}
+            for code, f in (changes["bag_fees"] or {}).items():
+                code = code.strip().upper()
+                if not re.fullmatch(r"[A-Z0-9]{2}", code) or set(f) - {"cabin", "hold"} \
+                        or any(not (0 <= v <= 300) for v in f.values()):
+                    raise HTTPException(422, "bag_fees: 2-letter airline codes, cabin/hold fees £0-300")
+                fees[code] = {k: round(v, 2) for k, v in f.items()}
+            changes["bag_fees"] = fees
         if "positioning_hubs" in changes:
             try:
                 changes["positioning_hubs"] = [h for h in iata_list(changes["positioning_hubs"] or [])

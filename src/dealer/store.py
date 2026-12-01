@@ -8,11 +8,12 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from .costs import DEFAULT_BAG_FEES
 from .providers.base import Fare
 from .scoring import DEFAULTS as SCORING_DEFAULTS
 from .scoring import HistoryRow, Score
@@ -49,6 +50,9 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "holidays_stretch_leave": 4,      # also search each break stretched by this many days' leave (0 = off)
     # What getting to each London airport and back costs you (GBP per person), e.g. {"STN": 20}
     "airport_costs": {},
+    # Bags you travel with ("none" = the free under-seat bag), and rough fees per bag per flight by airline
+    "bags": "none",
+    "bag_fees": DEFAULT_BAG_FEES,
     # Ryanair fare finder (unofficial endpoint, opt-in): live fares from these airports
     "ryanair_enabled": False,
     "ryanair_airports": ["STN", "LTN", "LGW"],
@@ -356,8 +360,8 @@ class Store:
 
     def cheapest_per_destination(self, scope: str, month: str | None = None, max_price: float | None = None,
                                  min_nights: int | None = None, max_nights: int | None = None,
-                                 airport_costs: dict[str, float] | None = None) -> list[dict[str, Any]]:
-        """Cheapest fare per destination, counting what getting to the airport costs (half for one-ways)."""
+                                 extra: Callable[[dict[str, Any]], float] | None = None) -> list[dict[str, Any]]:
+        """Cheapest fare per destination. With `extra` (airport + bags, see costs.py), cheapest all in."""
         where, args = ["active=1", "scope=?"], [scope]
         if month:
             where.append("substr(depart_date, 1, 7)=?")
@@ -371,19 +375,22 @@ class Store:
         if max_nights is not None:
             where.append("(nights IS NULL OR nights<=?)")
             args.append(max_nights)
-        costs = {k: float(v) for k, v in (airport_costs or {}).items() if v}
-        ground, gargs = "0", []
-        if costs:
-            ground = ("(CASE substr(origin_airport, 1, 3) " + " ".join("WHEN ? THEN ?" for _ in costs) +
-                      " ELSE 0 END) * (CASE WHEN return_date IS NULL THEN 0.5 ELSE 1 END)")
-            gargs = [x for kv in costs.items() for x in kv]
-        sql = (f"SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY destination ORDER BY price + {ground}, price) "
-               f"AS rn, COUNT(*) OVER (PARTITION BY destination) AS options, price + {ground} AS door "
-               f"FROM offers WHERE {' AND '.join(where)}) WHERE rn=1 ORDER BY door, price")
-        rows = self._rows(sql, [*gargs, *gargs, *args])
-        for r in rows:
-            r.pop("door", None)
-        return rows
+        if extra is None:
+            sql = (f"SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY destination ORDER BY price) AS rn, "
+                   f"COUNT(*) OVER (PARTITION BY destination) AS options FROM offers WHERE {' AND '.join(where)}) "
+                   f"WHERE rn=1 ORDER BY price")
+            return self._rows(sql, args)
+        best: dict[str, tuple[float, dict[str, Any]]] = {}
+        options: dict[str, int] = {}
+        for r in self._rows(f"SELECT * FROM offers WHERE {' AND '.join(where)} ORDER BY price", args):
+            dest = r["destination"]
+            options[dest] = options.get(dest, 0) + 1
+            total = r["price"] + extra(r)
+            if dest not in best or total < best[dest][0]:
+                best[dest] = (total, r)
+        out = [r | {"options": options[d]} for d, (_, r) in best.items()]
+        out.sort(key=lambda r: (best[r["destination"]][0], r["price"]))
+        return out
 
     def set_status(self, oid: int, status: str) -> bool:
         with self.lock:

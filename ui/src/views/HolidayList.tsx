@@ -75,7 +75,7 @@ function Tiles({ trips, open, onOpen, scanned }: { trips: Offer[]; open: Offer |
                 <div className="dlr-tile-price">{price(o.price, o.currency)}</div>
               </div>
               <div className="dlr-small">{day(o.depart_date)} → {day(o.return_date)}</div>
-              {o.ground_cost > 0 && <div className="dlr-muted dlr-small">{price(o.door_price, o.currency)} door to door</div>}
+              {o.total_price > o.price && <div className="dlr-muted dlr-small">{price(o.total_price, o.currency)} all in</div>}
               <div className="dlr-muted dlr-small">
                 {o.days_away} days away · {leave(o.leave_days)}
                 {stops(o.transfers) && ` · ${stops(o.transfers)}`} · from {o.origin_airport}

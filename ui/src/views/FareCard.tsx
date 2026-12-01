@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useApi } from "../api";
-import { day, leave, nights, pct, price, stops, when } from "../format";
+import { allIn, day, leave, nights, pct, price, stops, when } from "../format";
 import type { Offer } from "../types";
 import { PriceChart } from "./PriceChart";
 
@@ -65,11 +65,13 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
               )}
             </span>
           </div>
-          {o.ground_cost > 0 && (
-            <div className="dlr-small dlr-muted" title="Your own figure for getting to this airport and back (Settings)">
-              {price(o.door_price, o.currency)} door to door, with {price(o.ground_cost, o.currency)} to get to{" "}
-              {o.origin_airport.slice(0, 3)}{o.return_date ? " and back" : ""}
+          {allIn(o) && (
+            <div className="dlr-small dlr-muted" title="Your figures for getting to the airport and bag fees (Settings)">
+              {allIn(o)}
             </div>
+          )}
+          {!o.bag_known && (
+            <div className="dlr-small dlr-muted">No bag price for {o.airline || "this airline"} in Settings: check what the fare includes.</div>
           )}
           <div className="dlr-badges">
             {o.grade === "great" && <span className="dlr-badge great">★ Great deal</span>}

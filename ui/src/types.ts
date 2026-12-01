@@ -56,7 +56,10 @@ export interface Offer {
   days_away: number | null;
   leave_days: number | null;
   ground_cost: number;
-  door_price: number;
+  bag_cost: number;
+  bag_known: boolean;
+  total_price: number;
+  airline_code: string;
 }
 
 export interface HolidayBreak {
@@ -174,6 +177,8 @@ export interface Settings {
   holidays_enabled: boolean;
   holidays_stretch_leave: number;
   airport_costs: Record<string, number>;
+  bags: "none" | "cabin" | "hold";
+  bag_fees: Record<string, { cabin?: number; hold?: number }>;
   leave_count_travel_days: boolean;
   google_enabled: boolean;
   google_monthly_budget: number;

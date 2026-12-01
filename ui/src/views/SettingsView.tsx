@@ -107,7 +107,7 @@ export function SettingsView({ shell }: { shell: Shell }) {
       <h3 className="dlr-small">Getting to the airport</h3>
       <p className="dlr-muted dlr-small">
         What it costs you to get to each airport and back (train, coach, parking). Explore then picks the cheapest fare
-        door to door, and fare cards show the total. Leave blank for £0.
+        all in, and fare cards show the total. Leave blank for £0.
       </p>
       <div className="dlr-row">
         {Object.entries(AIRPORTS).map(([code, name]) => (
@@ -121,6 +121,63 @@ export function SettingsView({ shell }: { shell: Shell }) {
               }} /></label>
         ))}
       </div>
+
+      <h3 className="dlr-small">Bags</h3>
+      <p className="dlr-muted dlr-small">
+        Low-cost fares usually include only a small under-seat bag. Pick what you travel with and Dealer adds a rough fee
+        per flight for these airlines when it picks the cheapest fare. The fees are guesses: airlines change them by route
+        and date, so edit them and check before booking. Airlines not listed count as including the bag.
+      </p>
+      <div className="dlr-row">
+        <label className="dlr-field"><span>I travel with</span>
+          <select value={s.bags} onChange={(e) => set("bags", e.target.value as typeof s.bags)}>
+            <option value="none">Just a small under-seat bag</option>
+            <option value="cabin">A cabin bag (overhead locker)</option>
+            <option value="hold">A hold bag</option>
+          </select></label>
+      </div>
+      {s.bags !== "none" && (
+        <table className="dlr-table dlr-small">
+          <thead><tr><th>Airline</th><th>Cabin bag £/flight</th><th>Hold bag £/flight</th><th /></tr></thead>
+          <tbody>
+            {Object.entries(s.bag_fees).map(([code, f]) => (
+              <tr key={code}>
+                <td>{code}</td>
+                {(["cabin", "hold"] as const).map((k) => (
+                  <td key={k}>
+                    <input className="dlr-num" type="number" min={0} max={300} value={f[k] ?? ""}
+                      onChange={(e) => {
+                        const next = { ...f };
+                        if (e.target.value === "") delete next[k];
+                        else next[k] = Number(e.target.value);
+                        set("bag_fees", { ...s.bag_fees, [code]: next });
+                      }} />
+                  </td>
+                ))}
+                <td>
+                  <button className="dlr-link" onClick={() => {
+                    const next = { ...s.bag_fees };
+                    delete next[code];
+                    set("bag_fees", next);
+                  }}>Remove</button>
+                </td>
+              </tr>
+            ))}
+            <tr>
+              <td colSpan={4}>
+                <input placeholder="Add airline code, e.g. BA" maxLength={2} className="dlr-num"
+                  onKeyDown={(e) => {
+                    const v = e.currentTarget.value.trim().toUpperCase();
+                    if (e.key === "Enter" && /^[A-Z0-9]{2}$/.test(v) && !s.bag_fees[v]) {
+                      set("bag_fees", { ...s.bag_fees, [v]: {} });
+                      e.currentTarget.value = "";
+                    }
+                  }} />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      )}
 
       <h3 className="dlr-small">Bank holidays (Explore → Bank holidays)</h3>
       <p className="dlr-muted dlr-small">

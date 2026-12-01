@@ -24,6 +24,7 @@ src/dealer/
   feeds.py        deal-site RSS/Atom feeds: price, London/UK departure, destination; hourly poller
   mail.py         price-alert emails over IMAP (read-only) -> Spotted posts
   notify.py       alerts after scans/feed checks: stored notifications + one Windows toast per batch
+  costs.py        all-in price: getting to the airport, bag fee estimates by airline
   holidays.py     England & Wales bank holidays, the breaks they make, annual leave a trip needs
   positioning.py  long-haul via a hub (DUB/AMS) + a London <-> hub ticket, when cheaper in total
   scanner.py      turns settings + watches into searches; records history, scores, stores offers;
@@ -122,12 +123,18 @@ only when it beats the cheapest London fare to the same place (or when there is 
 compare). These are two separate tickets, and the UI says so. Positioning fares never count as deals
 on their own. Each hub adds 2 Travelpayouts searches per month to a scan.
 
-## Getting to the airport
+## All-in price: getting to the airport, and bags
 
-`airport_costs` (Settings) holds what getting to each London airport and back costs you, e.g.
-`{"STN": 40, "LGW": 10}`. Explore and Bank holidays then pick each destination's cheapest fare door to
-door (half the cost for a one-way), and fare cards show the total. The max-price filter still applies to
-the fare itself. Empty by default, so nothing changes until you fill it in.
+`costs.py` adds two things you set in Settings to each fare's price:
+- `airport_costs`: what getting to each London airport and back costs you, e.g. `{"STN": 40, "LGW": 10}`
+  (half for a one-way).
+- `bags` (`none` / `cabin` / `hold`) with `bag_fees`: a rough fee per bag per flight for low-cost
+  airlines (Ryanair, easyJet, Wizz, Vueling, Transavia, Volotea, Norwegian, Jet2). These are guesses to
+  edit, not quotes. An airline not in the table counts as including the bag and the card says there's
+  no estimate.
+
+Explore and Bank holidays then pick each destination's cheapest fare all in, and fare cards show the
+breakdown. The max-price filter still applies to the fare itself. Both are off by default.
 
 ## Bank holidays (Explore → Bank holidays)
 

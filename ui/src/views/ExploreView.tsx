@@ -125,8 +125,8 @@ export function ExploreView({ shell }: { shell: Shell }) {
             <div className="dlr-muted dlr-small">
               {nights(o.nights)}{stops(o.transfers) && ` · ${stops(o.transfers)}`} · from {o.origin_airport}
             </div>
-            {o.ground_cost > 0 && (
-              <div className="dlr-muted dlr-small">{price(o.door_price, o.currency)} door to door</div>
+            {o.total_price > o.price && (
+              <div className="dlr-muted dlr-small">{price(o.total_price, o.currency)} all in</div>
             )}
             <div className="dlr-muted dlr-small">
               {o.distance_km !== null ? `${o.distance_km.toLocaleString("en-GB")} km` : ""}

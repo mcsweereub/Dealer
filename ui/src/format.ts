@@ -65,3 +65,12 @@ export function isoDate(d: Date): string {
 /** Annual leave a trip needs: "no leave", "1 day's leave", "2 days' leave". */
 export const leave = (n: number | null) =>
   n === null ? "" : n === 0 ? "no leave" : n === 1 ? "1 day's leave" : `${n} days' leave`;
+
+/** "£85 all in: £10 to LGW and back, £40 bags (estimate)", or "" when nothing is added. */
+export function allIn(o: { price: number; currency: string; ground_cost: number; bag_cost: number; total_price: number; origin_airport: string; return_date: string | null }): string {
+  if (!(o.ground_cost > 0) && !(o.bag_cost > 0)) return "";
+  const parts = [];
+  if (o.ground_cost > 0) parts.push(`${price(o.ground_cost, o.currency)} to ${o.origin_airport.slice(0, 3)}${o.return_date ? " and back" : ""}`);
+  if (o.bag_cost > 0) parts.push(`${price(o.bag_cost, o.currency)} bags (estimate)`);
+  return `${price(o.total_price, o.currency)} all in: ${parts.join(", ")}`;
+}

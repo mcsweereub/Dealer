@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .costs import DEFAULT_BAG_FEES
+from .mail import DEFAULT_SENDERS, OLD_DEFAULT_SENDERS
 from .providers.base import Fare
 from .scoring import DEFAULTS as SCORING_DEFAULTS
 from .scoring import HistoryRow, Score
@@ -58,7 +59,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "ryanair_airports": ["STN", "LTN", "LGW"],
     # Price-alert emails over IMAP (only used when ALERTS_IMAP_USER/PASSWORD are set)
     "mail_enabled": True,
-    "mail_senders": ["noreply-travel@google.com", "jacksflightclub.com", "skyscanner", "secretflying.com"],
+    "mail_senders": DEFAULT_SENDERS,
     "mail_lookback_days": 14,
     # Alerts (Windows toast + /api/notifications for the hub)
     "notify_enabled": True,
@@ -146,6 +147,7 @@ class Store:
             if "first_price" not in cols:  # databases made before price-drop tracking
                 self.db.execute("ALTER TABLE offers ADD COLUMN first_price REAL")
                 self.db.execute("UPDATE offers SET first_price=COALESCE(prev_price, price)")
+            self._migrate_settings()
             if "delivered" not in {r[1] for r in self.db.execute("PRAGMA table_info(notifications)")}:
                 self.db.execute("ALTER TABLE notifications ADD COLUMN delivered INTEGER NOT NULL DEFAULT 1")
             for table in ("offers", "feed_items"):  # databases made before alerts
@@ -162,6 +164,16 @@ class Store:
             return [dict(r) for r in self.db.execute(sql, tuple(args)).fetchall()]
 
     # --- settings ---------------------------------------------------------------------------
+
+    def _migrate_settings(self) -> None:
+        """Saved settings keep every value, so new defaults only reach lists nobody has edited."""
+        rows = self.db.execute("SELECT value FROM kv WHERE key='settings'").fetchall()
+        if not rows:
+            return
+        saved = json.loads(rows[0][0])
+        if saved.get("mail_senders") == OLD_DEFAULT_SENDERS:  # untouched: add the airline sale senders
+            saved["mail_senders"] = DEFAULT_SENDERS
+            self.db.execute("UPDATE kv SET value=? WHERE key='settings'", (json.dumps(saved),))
 
     def get_settings(self) -> dict[str, Any]:
         rows = self._rows("SELECT value FROM kv WHERE key='settings'")

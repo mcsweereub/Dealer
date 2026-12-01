@@ -79,7 +79,7 @@ uv run dealer-scan -q
 | Ryanair fare finder (`/api/farfnd/v4`, the endpoint behind ryanair.com's fare finder) | discovery and trips, from STN/LTN/LGW | free | **Opt-in** (Settings): unofficial, can change or be blocked. Live prices. One call per airport per month per scan, shared for 30 min; round trips return the ~25 cheapest per call. Shape checked 30 Nov 2026. |
 | Duffel offer requests | "Live price" when there's no SerpApi key | searching is free | Optional. Never books anything. |
 | Deal-site RSS (Fly4free, Secret Flying, any RSS/Atom URL) | Spotted | free | Posts by people who hunt error fares. One plain request per feed per hour, honest user agent; a feed that refuses (401/403/404) is retried after a day. Secret Flying may refuse automated readers. |
-| Your mailbox over IMAP (Google Flights alerts, Jack's Flight Club, Skyscanner) | Spotted | free | Optional, read-only. Uses an app password from `.env`. |
+| Your mailbox over IMAP (Google Flights alerts, Jack's Flight Club, Skyscanner, airline sales) | Spotted | free | Optional, read-only. Uses an app password from `.env`. |
 | Demo | trying the app with no key | – | Made-up fares, labelled as demo data in the UI. |
 
 Options that don't work: Amadeus Self-Service shut down on 17 July 2026, Kiwi Tequila is invite-only,
@@ -171,7 +171,9 @@ post's, not a quote: open the post and check. Posts are kept for 30 days.
 
 With `ALERTS_IMAP_USER` and `ALERTS_IMAP_PASSWORD` in `.env` (for Gmail: an app password from
 myaccount.google.com/apppasswords), each feed check also reads recent emails from the senders in
-Settings: Google Flights tracked-price alerts, Jack's Flight Club, Skyscanner, Secret Flying. Set up
+Settings: Google Flights tracked-price alerts, Jack's Flight Club, Skyscanner, Secret Flying, and the
+easyJet, Wizz Air and Ryanair sale emails (sign up to their newsletters to get them). Booking emails
+(check-in, boarding passes, flight updates) are skipped. Set up
 Google Flights "track prices" for the routes you care about and those emails become free Google prices,
 with no SerpApi searches. Each email becomes a Spotted post (subject = title; lowest price in the
 subject; an email that names no departure counts as London, since you set these alerts up yourself).

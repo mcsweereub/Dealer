@@ -117,3 +117,24 @@ def test_login_failure_hides_password():
         assert "s3cr3t-xyzw" not in str(e) and "login failed" in str(e)
     else:
         raise AssertionError("expected MailError")
+
+
+def test_airline_sale_senders_and_migration(tmp_path):
+    from dealer.mail import DEFAULT_SENDERS, OLD_DEFAULT_SENDERS, label_for, parse_email
+
+    assert {"easyjet.com", "wizzair.com", "ryanair.com"} <= set(DEFAULT_SENDERS)
+    assert label_for("easyJet <news@email.easyjet.com>") == "easyJet sale"
+    assert label_for("Wizz Air <info@news.wizzair.com>") == "Wizz Air sale"
+    sale = (b"From: easyJet <news@email.easyjet.com>\r\nSubject: Winter sale: seats from \xc2\xa319.99\r\n"
+            b"Message-ID: <s1@x>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nFly from London Gatwick to Geneva.\r\n")
+    item = parse_email(sale)
+    assert item and item.feed == "easyJet sale" and item.price == 19.99 and item.origin_match == "london"
+    for subject in (b"Check-in is now open", b"Your boarding pass", b"Manage your booking", b"Flight update"):
+        assert parse_email(b"From: news@wizzair.com\r\nSubject: " + subject + b"\r\n\r\nx") is None
+
+    # A saved, untouched sender list picks up the new senders; an edited one is left alone.
+    db = tmp_path / "s.sqlite3"
+    Store(db).put_settings({"mail_senders": OLD_DEFAULT_SENDERS})
+    assert Store(db).get_settings()["mail_senders"] == DEFAULT_SENDERS
+    Store(db).put_settings({"mail_senders": ["mine.example"]})
+    assert Store(db).get_settings()["mail_senders"] == ["mine.example"]

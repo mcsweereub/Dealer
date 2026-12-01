@@ -36,4 +36,5 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
   with a real token without asking: it spends their API quota.
 
 ## Ideas not built yet
-- easyJet / Wizz low-fare calendars (no clean public endpoint found yet).
+- easyJet / Wizz low-fare calendars: no clean public endpoint; their bot detection blocks automated
+  clients and we don't work around it. Their sale emails come in through the mail reader instead.

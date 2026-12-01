@@ -25,16 +25,20 @@ from typing import Any
 
 from .feeds import FeedItem, _clean, find_destination, find_origin, find_price
 
-DEFAULT_SENDERS = ["noreply-travel@google.com", "jacksflightclub.com", "skyscanner", "secretflying.com"]
+DEFAULT_SENDERS = ["noreply-travel@google.com", "jacksflightclub.com", "skyscanner", "secretflying.com",
+                   "easyjet.com", "wizzair.com", "ryanair.com"]
+OLD_DEFAULT_SENDERS = ["noreply-travel@google.com", "jacksflightclub.com", "skyscanner", "secretflying.com"]
 MAX_MESSAGES = 60
 SOURCE_NAME = "Email alerts"
 
 _LABELS = [("google", "Google Flights alert"), ("jacksflightclub", "Jack's Flight Club"),
            ("skyscanner", "Skyscanner alert"), ("secretflying", "Secret Flying (email)"),
-           ("kayak", "Kayak alert"), ("hopper", "Hopper alert")]
+           ("kayak", "Kayak alert"), ("hopper", "Hopper alert"), ("easyjet", "easyJet sale"),
+           ("wizzair", "Wizz Air sale"), ("ryanair", "Ryanair sale")]
 _URL = re.compile(r"https?://[^\s\"'<>)]+")
 _NOT_DEALS = re.compile(r"\b(receipt|booking confirm|your booking|itinerary|password|verify|sign[- ]in|"
-                        r"welcome to|unsubscribe confirmation|invoice|payment)\b", re.I)
+                        r"welcome to|unsubscribe confirmation|invoice|payment|check[- ]in|boarding pass|"
+                        r"manage (?:your )?booking|flight (?:update|change)|e-?ticket|refund|gate change)\b", re.I)
 
 
 @dataclass

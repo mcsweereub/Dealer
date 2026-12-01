@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -26,8 +27,8 @@ def test_explore_picks_cheapest_door_to_door():
     add(store, "BCN", "LGW", 55)    # +£10 = £65  -> wins
     add(store, "ROM", "STN", 45)    # £85
     add(store, "LIS", "LTN", 60, one_way=True)  # one-way: half of £30 -> £75
-    app = create_app(store, DemoProvider(), auto_scan=False)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         before = c.get("/api/explore").json()["destinations"]
         assert [(r["destination"], r["origin_airport"]) for r in before][:1] == [("BCN", "STN")]
         assert all(r["ground_cost"] == 0 and r["total_price"] == r["price"] for r in before)
@@ -65,8 +66,8 @@ def test_explore_counts_bags():
                  return_date=DEP + timedelta(days=4), price=p, airline=airline)
         store.upsert_offer("discover", None, f, Score(None, None, 0, None, False), False, "2026-12-01T12:00:00")
     store.commit()
-    app = create_app(store, DemoProvider(), auto_scan=False)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         assert c.put("/api/settings", json={"bags": "suitcase"}).status_code == 422
         assert c.put("/api/settings", json={"bag_fees": {"FRX": {"hold": 1}}}).status_code == 422
         assert c.put("/api/settings", json={"bag_fees": {"FR": {"trunk": 1}}}).status_code == 422

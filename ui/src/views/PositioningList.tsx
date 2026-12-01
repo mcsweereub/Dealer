@@ -2,6 +2,7 @@ import type { Shell } from "../App";
 import { useApi, useLoad } from "../api";
 import { day, nights, price } from "../format";
 import type { PositioningCombo } from "../types";
+import { safeUrl } from "../safe-url";
 
 /** Long-haul trips that come out cheaper by starting from a nearby hub (two separate tickets). */
 export function PositioningList({ shell, month, region }: { shell: Shell; month: string; region: string }) {
@@ -68,8 +69,8 @@ function ComboCard({ c }: { c: PositioningCombo }) {
         </div>
       </div>
       <div className="dlr-actions">
-        {l.link && <a className="dlr-btn dlr-primary" href={l.link} target="_blank" rel="noreferrer">Search long-haul ↗</a>}
-        {p.link && <a className="dlr-btn" href={p.link} target="_blank" rel="noreferrer">Search London ↔ {p.destination_name} ↗</a>}
+        {safeUrl(l.link) && <a className="dlr-btn dlr-primary" href={safeUrl(l.link)} target="_blank" rel="noreferrer">Search long-haul ↗</a>}
+        {safeUrl(p.link) && <a className="dlr-btn" href={safeUrl(p.link)} target="_blank" rel="noreferrer">Search London ↔ {p.destination_name} ↗</a>}
         <span className="dlr-muted dlr-small dlr-push">cached prices · confirm both before booking</span>
       </div>
     </article>

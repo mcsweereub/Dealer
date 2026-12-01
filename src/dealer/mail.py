@@ -84,7 +84,8 @@ def _text_of(msg: EmailMessage) -> tuple[str, list[str]]:
 
 
 def _pick_link(links: list[str]) -> str | None:
-    for want in ("google.com/travel/flights", "google.com/flights", "jacksflightclub", "skyscanner", "secretflying"):
+    for want in ("google.com/travel/flights", "google.com/flights", "jacksflightclub", "skyscanner", "secretflying",
+                 "easyjet.com", "wizzair.com", "ryanair.com"):
         for u in links:
             if want in u and "unsubscribe" not in u.lower():
                 return u

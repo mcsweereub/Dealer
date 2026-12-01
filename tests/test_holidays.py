@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -64,8 +65,8 @@ def test_scan_and_api_group_trips_by_break():
     Scanner(store, demo).run("holidays")
     holiday = store.offers(scope="holiday", limit=5000)
     assert holiday and all(not o["interesting"] for o in holiday)  # not mixed into Deals
-    app = create_app(store, demo, auto_scan=False)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, demo, auto_scan=False, token=TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         assert c.post("/api/scan", json={"scope": "holidays"}).status_code in (200, 202)
         body = c.get("/api/holidays").json()
         assert body["enabled"] is True and body["count_travel_days"] is True

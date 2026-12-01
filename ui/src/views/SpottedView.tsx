@@ -3,6 +3,7 @@ import type { Shell } from "../App";
 import { useApi, useLoad } from "../api";
 import { day, price, when } from "../format";
 import type { SpottedItem } from "../types";
+import { safeUrl } from "../safe-url";
 
 type Show = "default" | "london" | "all";
 
@@ -131,7 +132,7 @@ function SpottedCard({ item: i, shell, onStatus }: {
       </div>
       <div className="dlr-actions">
         {i.link && (
-          <a className="dlr-btn dlr-primary" href={i.link} target="_blank" rel="noreferrer"
+          <a className="dlr-btn dlr-primary" href={safeUrl(i.link)} target="_blank" rel="noreferrer"
             onClick={() => i.status === "new" && onStatus("seen")}>
             Open post ↗
           </a>

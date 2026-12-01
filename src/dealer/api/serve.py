@@ -1,26 +1,38 @@
-"""`dealer-api`: run the API on 127.0.0.1 (what the hub and the desktop launcher start)."""
+"""`dealer-api`: run the API on 127.0.0.1 (what the hub and the desktop launcher start).
+
+The session token comes from HUB_TOKEN (set by the hub or launcher). Run by hand without one, a
+random token is generated and printed, with a link that hands it to the UI; it is never optional.
+HUB_ORIGIN lists the origins (the hub) allowed to call and frame the app.
+"""
 
 from __future__ import annotations
 
 import argparse
+import os
+import secrets
 from pathlib import Path
 
 import uvicorn
 
 from .. import providers, settings
 from ..feeds import FeedPoller
+from ..hubcontract import ORIGIN_ENV, TOKEN_ENV, parse_origins
 from ..mail import mail_from_env
 from ..notify import Notifier, mailer_from_env
 from ..store import Store
 from .app import create_app
 
+DEV_UI = "http://localhost:5173"
 
-def build(db: Path | None = None, static: Path | None = None, token: str | None = None, auto_scan: bool = True):
+
+def build(db: Path | None = None, static: Path | None = None, *, token: str, origins: list[str] | None = None,
+          auto_scan: bool = True, docs: bool = False):
     settings.load_env()
     google = providers.google_from_env()
     store = Store(db or settings.default_db_path())
     return create_app(store, providers.from_env(), live=providers.live_pricer_from_env(google), google=google,
-                      token=token, static_dir=static or settings.default_static_dir(), auto_scan=auto_scan,
+                      token=token, origins=origins if origins is not None else parse_origins(os.environ.get(ORIGIN_ENV)),
+                      docs=docs, static_dir=static or settings.default_static_dir(), auto_scan=auto_scan,
                       feeds=FeedPoller(store, mail=mail_from_env()), notifier=Notifier(store, mailer=mailer_from_env()),
                       extras=[providers.RyanairFares()])
 
@@ -31,8 +43,16 @@ def main() -> None:
     ap.add_argument("--db", type=Path, help="SQLite file (default: .dealer_data/dealer.sqlite3)")
     ap.add_argument("--static", type=Path, help="built UI folder to serve (default: ui/dist)")
     ap.add_argument("--no-auto-scan", action="store_true", help="don't scan on a timer (scan from the UI only)")
+    ap.add_argument("--dev", action="store_true", help=f"allow the Vite dev server ({DEV_UI}) and expose /docs")
     args = ap.parse_args()
-    app = build(args.db, args.static, auto_scan=not args.no_auto_scan)
+
+    token = os.environ.get(TOKEN_ENV) or secrets.token_urlsafe(24)
+    origins = parse_origins(os.environ.get(ORIGIN_ENV)) + ([DEV_UI] if args.dev else [])
+    app = build(args.db, args.static, token=token, origins=origins, auto_scan=not args.no_auto_scan, docs=args.dev)
+    if not os.environ.get(TOKEN_ENV):
+        # The fragment (#...) is never sent to a server; the UI reads the token from it once.
+        ui = DEV_UI if args.dev else f"http://127.0.0.1:{args.port}"
+        print(f"Session token generated. Open the UI with:\n  {ui}/#token={token}\n", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
 
 

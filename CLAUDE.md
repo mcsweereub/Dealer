@@ -7,6 +7,11 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
 ## Rules
 - Keep `hubcontract.py` identical in behaviour to TheInformantGUI's copy, with no dealer imports:
   it moves into a shared hub-kit package later.
+- The session token is never optional (create_app needs one; tests use conftest TOKEN/AUTH) and is
+  only accepted as the X-Hub-Token header. CORS/framing only for explicit origins (HUB_ORIGIN, --dev).
+- External links in the UI go through `safeUrl()` (ui/src/safe-url.ts); feeds keep http(s) links only.
+- Colours come from tokens: `--dlr-*` map from the hub theme's `--hub-*` (styles.css, src/theme.ts),
+  with Dealer's own light/dark values (`--dlr-d-*`) as fallbacks. Never hard-code colours in rules.
 - UI styles stay scoped under `.dlr` and use `--dlr-*` variables. No global CSS, and no router that
   touches the URL (the hub owns it).
 - Providers return the common `Fare` shape; the scanner/store never see provider field names.
@@ -31,8 +36,9 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
 ## Checks
 - `uv run pytest`, `uv run ruff check src tests`; UI: `cd ui; npm run build` (runs tsc).
   Node is at `C:\Program Files\nodejs` (on the PowerShell PATH, not Git Bash).
-- Smoke test: `uv run dealer-api --port 8799 --db <scratch>.sqlite3 --no-auto-scan`, then
-  POST /api/scan and GET /api/explore, /api/deals. Don't scan against the user's .dealer_data
+- Smoke test: `HUB_TOKEN=<16+ chars> uv run dealer-api --port 8817 --db <scratch>.sqlite3 --no-auto-scan`
+  (8799 is often taken by TheInformant), then with header X-Hub-Token POST /api/scan and GET
+  /api/explore, /api/deals. Don't scan against the user's .dealer_data
   with a real token without asking: it spends their API quota.
 
 ## Ideas not built yet

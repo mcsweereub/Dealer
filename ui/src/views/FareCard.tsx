@@ -3,6 +3,7 @@ import { useApi } from "../api";
 import { allIn, day, leave, nights, pct, price, stops, when } from "../format";
 import type { Offer } from "../types";
 import { PriceChart } from "./PriceChart";
+import { safeUrl } from "../safe-url";
 
 /** One fare: where, when, how much, and why it's interesting. */
 export function FareCard({ offer, liveCheck, onChange, compact = false, watchName }: {
@@ -117,7 +118,7 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
       </div>
       <div className="dlr-actions">
         {o.link && (
-          <a className="dlr-btn dlr-primary" href={o.link} target="_blank" rel="noreferrer" onClick={markSeen}>
+          <a className="dlr-btn dlr-primary" href={safeUrl(o.link)} target="_blank" rel="noreferrer" onClick={markSeen}>
             Search &amp; book ↗
           </a>
         )}

@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from .. import APP_ID, costs, holidays, places, settings
 from ..feeds import FeedJobs, FeedPoller
 from ..google_checks import GoogleChecker
-from ..hubcontract import HubGuard
+from ..hubcontract import HubGuard, SecurityHeaders
 from ..notify import Notifier, in_quiet_hours
 from ..providers.base import FareProvider, LivePricer, ProviderError
 from ..providers.serpapi import SerpApiGoogleFlights
@@ -193,10 +193,13 @@ def _decorate(o: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str,
 
 
 def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None = None,
-               google: SerpApiGoogleFlights | None = None, token: str | None = None,
+               google: SerpApiGoogleFlights | None = None, token: str, origins: list[str] | None = None,
+               docs: bool = False,
                static_dir: Path | None = None, auto_scan: bool = True,
                feeds: FeedPoller | None = None, notifier: Notifier | None = None,
-               extras: list[Any] | None = None) -> CORSMiddleware:
+               extras: list[Any] | None = None) -> Any:
+    """The API wrapped in the hub contract: token (header only) + loopback Host, security headers,
+    and CORS/framing only for `origins` (the hub, or the Vite dev server)."""
     scanner = Scanner(store, provider, google=google, extras=extras)
 
     def dec(o: dict[str, Any]) -> dict[str, Any]:
@@ -240,7 +243,8 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         if feed_jobs:
             feed_jobs.shutdown()
 
-    app = FastAPI(title="Dealer API", version=version("dealer"), lifespan=lifespan)
+    app = FastAPI(title="Dealer API", version=version("dealer"), lifespan=lifespan,
+                  docs_url="/docs" if docs else None, redoc_url=None, openapi_url="/openapi.json" if docs else None)
     app.state.jobs = jobs
     app.state.store = store
 
@@ -553,10 +557,12 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     # The page shell and assets hold no data and must load before the UI can send the token.
     if static_dir and (static_dir / "index.html").is_file():
         app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
-    guarded = HubGuard(app, token=token, open_paths=frozenset({"/", "/index.html", "/favicon.svg"}),
-                       open_prefixes=("/assets/",))
-    # In the hub (and the Vite dev server) the UI comes from another loopback port; CORS sits
-    # outside the guard so preflights (which never carry the token) are answered.
-    return CORSMiddleware(guarded, allow_origin_regex=r"^http://(localhost|127\.0\.0\.1):\d+$",
-                          allow_methods=["GET", "POST", "PUT", "DELETE"],
+    guarded = HubGuard(app, token, open_paths={"/", "/index.html", "/favicon.svg"}, open_prefixes=("/assets/",))
+    origins = list(origins or [])
+    secured = SecurityHeaders(guarded, origins=origins)
+    if not origins:
+        return secured  # same origin only (the desktop window loads the UI from this server)
+    # The hub (or Vite dev server) is another loopback origin. CORS sits outside the guard so
+    # preflights, which never carry the token, are answered.
+    return CORSMiddleware(secured, allow_origins=origins, allow_methods=["GET", "POST", "PUT", "DELETE"],
                           allow_headers=["X-Hub-Token", "Content-Type"])

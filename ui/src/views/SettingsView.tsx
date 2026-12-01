@@ -3,6 +3,7 @@ import type { Shell } from "../App";
 import { useApi, useLoad } from "../api";
 import { when } from "../format";
 import type { Settings } from "../types";
+import { safeUrl } from "../safe-url";
 
 const AIRPORTS: Record<string, string> = { LHR: "Heathrow", LGW: "Gatwick", STN: "Stansted", LTN: "Luton", LCY: "City", SEN: "Southend" };
 
@@ -395,7 +396,7 @@ export function SettingsView({ shell }: { shell: Shell }) {
               {alerts.data!.notifications.slice(0, 12).map((n) => (
                 <tr key={n.id} className={n.read ? "" : "dlr-unread"}>
                   <td className="dlr-muted">{when(n.created_at)}</td>
-                  <td>{n.link ? <a href={n.link} target="_blank" rel="noreferrer">{n.title}</a> : n.title}</td>
+                  <td>{safeUrl(n.link) ? <a href={safeUrl(n.link)} target="_blank" rel="noreferrer">{n.title}</a> : n.title}</td>
                   <td className="dlr-muted">{n.body}</td>
                 </tr>
               ))}

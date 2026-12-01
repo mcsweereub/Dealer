@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -63,8 +64,8 @@ def test_held_overnight_then_one_summary():
 def test_api_quiet_settings_and_status():
     store = Store(":memory:")
     n = Notifier(store, send=None, now=lambda: at(23))
-    app = create_app(store, DemoProvider(), auto_scan=False, notifier=n)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN, notifier=n)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         assert c.put("/api/settings", json={"quiet_start": "25:00"}).status_code == 422
         s = c.put("/api/settings", json={"quiet_enabled": True, "quiet_start": "21:30", "quiet_end": "06:45"}).json()
         assert s["settings"]["quiet_start"] == "21:30"

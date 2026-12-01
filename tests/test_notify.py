@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, timedelta
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -103,8 +104,8 @@ def test_toast_failure_is_recorded_not_raised():
 
 def test_notifications_api():
     store, n, sent, w = setup()
-    app = create_app(store, DemoProvider(), auto_scan=False, notifier=n)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN, notifier=n)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         n.collect()
         store.upsert_offer(f"watch:{w['id']}", w["id"], fare("LIS", 50), plain(), True, NOW)
         store.commit()
@@ -124,8 +125,8 @@ def test_scan_job_triggers_collect():
     calls: list[str] = []
     n = Notifier(store, send=lambda *a: calls.append("toast"))
     n.collect = lambda: calls.append("collect") or []  # type: ignore[method-assign]
-    app = create_app(store, DemoProvider(per_dest=2), auto_scan=False, notifier=n)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(per_dest=2), auto_scan=False, token=TOKEN, notifier=n)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         c.post("/api/scan", json={"scope": "discover"})
         deadline = datetime.now() + timedelta(seconds=60)
         while c.get("/api/scan").json()["scan"]["status"] == "running" and datetime.now() < deadline:

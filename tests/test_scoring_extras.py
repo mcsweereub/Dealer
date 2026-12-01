@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -52,8 +53,8 @@ def test_explore_value_sort_and_fields():
     for dest, p in (("DUB", 35), ("RAK", 60), ("NYC", 300)):
         store.upsert_offer("discover", None, fare(dest, p), PLAIN, False, NOW)
     store.commit()
-    app = create_app(store, DemoProvider(), auto_scan=False)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         cheap = c.get("/api/explore").json()["destinations"]
         assert [r["destination"] for r in cheap] == ["DUB", "RAK", "NYC"]
         value = c.get("/api/explore?sort=value").json()["destinations"]

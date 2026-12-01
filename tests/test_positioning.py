@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -72,8 +73,8 @@ def test_plan_and_demo_scan():
     assert rows and {r["origin"] for r in rows} <= {"DUB", "LON"}
     assert all(r["destination"] == "DUB" for r in rows if r["origin"] == "LON")
     assert not any(r["interesting"] for r in rows)
-    app = create_app(st, DemoProvider(), auto_scan=False)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(st, DemoProvider(), auto_scan=False, token=TOKEN)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         deals = c.get("/api/deals").json()["deals"]
         assert not any(d["scope"].startswith("position:") for d in deals)
         body = c.get("/api/positioning").json()

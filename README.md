@@ -37,7 +37,8 @@ src/dealer/
   cli.py          `dealer-scan`: one scan and exit (for Task Scheduler)
   hubcontract.py  backend contract helper (copy of TheInformantGUI's; moves to hub-kit later)
 ui/               React + Vite: dist/ (standalone) and dist-module/ (hub module, React external)
-  src/module.tsx  hub export: <DealerModule apiBase token theme navigate/> + manifest
+  src/module.tsx  hub export: <DealerModule apiBase token themePackage navigate/> + manifest
+  src/theme.ts    the hub's ThemePackage shape -> --hub-* properties (Dealer maps --dlr-* from them)
   src/views/      DealsView, ExploreView, WatchesView + WatchForm, SettingsView, FareCard, PriceChart
 manifest.json     hub contract: how to start the backend and where the module / iframe UI is
 ```
@@ -55,8 +56,8 @@ uv run dealer-gui                    # the desktop app
 
 Development (live reload):
 ```powershell
-uv run dealer-api                    # port 8766, no token
-cd ui; npm run dev                   # http://localhost:5173 (proxies /api to 8766)
+uv run dealer-api --dev              # port 8766; prints a link with a fresh session token
+cd ui; npm run dev                   # then open that link (http://localhost:5173/#token=...)
 ```
 
 Tests: `uv run pytest`. Lint: `uv run ruff check src tests`.
@@ -228,8 +229,22 @@ All of these thresholds can be changed in Settings.
 
 ## Hub contract (v1)
 
-This is the same contract as TheInformantGUI. The backend listens on `127.0.0.1:{port}`, answers
-`GET /health` without a token, and requires `X-Hub-Token` (from `HUB_TOKEN`) on everything else. It
-refuses non-loopback `Host` headers and allows CORS from loopback origins only. The UI is either the ES
-module `DealerModule` (styles scoped under `.dlr`, variables `--dlr-*`) or the iframe page at
-`/#token={token}`.
+This is the same contract as TheInformantGUI (`hubcontract.py` is a verbatim copy of its
+`hub/contract.py`). The backend:
+- listens on `127.0.0.1:{port}` and answers `GET /health` without a token;
+- requires the session token on everything else, as the `X-Hub-Token` header only (never `?token=`).
+  It's never optional: `dealer-api` started by hand without `HUB_TOKEN` makes one and prints a link;
+- refuses non-loopback `Host` headers;
+- allows cross-origin calls and framing only from `HUB_ORIGIN` (the hub; `--dev` adds the Vite dev
+  server). With none, it's same-origin only;
+- sends security headers: a self-only CSP, nosniff, no referrer, `no-store` on `/api`. `/docs` only
+  with `--dev`.
+
+The manifest passes `{token}` and `{origin}`. The UI is either the ES module `DealerModule` or the
+iframe page at `/#token={token}`. The module takes the hub's `themePackage` (the shared theme from
+TheInformantGUI's theme package): Dealer's `--dlr-*` colours, font and corner radius map from its
+`--hub-*` properties, falling back to Dealer's own light/dark look, so a hub that sets `--hub-*` on a
+wrapper works too. Links from feeds and emails only ever render as http(s) links.
+
+The desktop app (`dealer-gui`) uses a stable port, 47616 (`DEALER_GUI_PORT`), next to
+TheInformantGUI's 47615.

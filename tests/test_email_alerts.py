@@ -3,6 +3,7 @@ from __future__ import annotations
 import smtplib
 from datetime import date, timedelta
 
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -102,8 +103,8 @@ def test_smtp_errors_hide_password(monkeypatch):
 def test_api_email_test_and_validation():
     store = Store(":memory:")
     mailer = FakeMailer()
-    app = create_app(store, DemoProvider(), auto_scan=False, notifier=Notifier(store, send=None, mailer=mailer))
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN, notifier=Notifier(store, send=None, mailer=mailer))
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         r = c.post("/api/notifications/test", json={"channel": "email"}).json()
         assert r["ok"] and r["to"] == "me@example.com" and "test email" in mailer.sent[0][2]
         assert c.get("/api/status").json()["alerts"]["email_ready"] is True

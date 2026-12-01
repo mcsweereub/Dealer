@@ -1,5 +1,5 @@
 {
-  "$comment": "Hub app manifest (contract v1). The hub reads this to start the backend and show the UI.",
+  "$comment": "Hub app manifest (contract v1). The hub reads this to start the backend and show the UI. {token} is a fresh random session token (at least 16 characters); {origin} is the hub's own loopback origin, the only one allowed to call or frame the app.",
   "manifestVersion": 1,
   "id": "dealer",
   "name": "Dealer",
@@ -9,7 +9,7 @@
     "kind": "python-uv",
     "project": ".",
     "command": ["uv", "run", "dealer-api", "--port", "{port}"],
-    "env": { "HUB_TOKEN": "{token}" },
+    "env": { "HUB_TOKEN": "{token}", "HUB_ORIGIN": "{origin}" },
     "health": "/health",
     "startupTimeoutSeconds": 30
   },

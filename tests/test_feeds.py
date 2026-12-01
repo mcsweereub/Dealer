@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import httpx
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
@@ -119,8 +120,8 @@ def test_poll_store_and_refusal_backoff():
 def test_spotted_api():
     store = Store(":memory:")
     poller = FeedPoller(store, feeds_client([], {}), now=lambda: NOW)
-    app = create_app(store, DemoProvider(), auto_scan=False, feeds=poller)
-    with TestClient(app, base_url="http://127.0.0.1") as c:
+    app = create_app(store, DemoProvider(), auto_scan=False, token=TOKEN, feeds=poller)
+    with TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as c:
         far = (datetime.now() + timedelta(days=200)).date().isoformat()
         c.post("/api/watches", json={"name": "Thailand", "destinations": ["BKK"],
                                      "depart_from": datetime.now().date().isoformat(), "depart_to": far})
@@ -138,3 +139,12 @@ def test_spotted_api():
         assert c.put("/api/settings", json={"feed_urls": ["not a url"]}).status_code == 422
         s = c.put("/api/settings", json={"feed_urls": [" https://a.example/feed ", ""]}).json()["settings"]
         assert s["feed_urls"] == ["https://a.example/feed"]
+
+
+def test_feed_links_are_http_only():
+    xml = (b'<?xml version="1.0"?><rss><channel><title>t</title>'
+           b"<item><title>London to Rome from \xc2\xa339</title><link>javascript:alert(1)</link><guid>a1</guid></item>"
+           b"<item><title>London to Oslo from \xc2\xa349</title><link> https://ok.example/x </link></item>"
+           b"</channel></rss>")
+    items = parse_feed(xml, "t")
+    assert [i.link for i in items] == ["", "https://ok.example/x"]

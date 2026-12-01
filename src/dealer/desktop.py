@@ -12,7 +12,7 @@ import time
 import httpx
 import uvicorn
 
-from .hubcontract import free_port
+from .hubcontract import preferred_port
 from .settings import default_static_dir
 
 
@@ -40,8 +40,10 @@ def main() -> None:
 
     from .api.serve import build
 
-    port, token = free_port(), secrets.token_urlsafe(24)
-    app = build(token=token)
+    # A stable port keeps the UI on the same origin between launches (its browser storage survives).
+    port = preferred_port(int(os.environ.get("DEALER_GUI_PORT") or 47616))
+    token = secrets.token_urlsafe(24)
+    app = build(token=token, origins=[args.dev.rstrip("/")] if args.dev else [])
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

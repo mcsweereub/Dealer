@@ -4,14 +4,12 @@ import time
 from datetime import date, timedelta
 
 import pytest
+from conftest import AUTH, TOKEN
 from fastapi.testclient import TestClient
 
 from dealer.api.app import create_app
 from dealer.providers.demo import DemoProvider
 from dealer.store import Store
-
-TOKEN = "t0ken"
-AUTH = {"X-Hub-Token": TOKEN}
 
 
 @pytest.fixture
@@ -90,3 +88,27 @@ def test_settings_validation(client):
         "settings"]["discover_max_price"] is None
     assert client.put("/api/settings", json={"great_discount": 0.1}, headers=AUTH).status_code == 422
     assert client.post("/api/scan", json={"scope": "nonsense"}, headers=AUTH).status_code == 422
+
+
+def test_contract_v1_token_origins_and_headers():
+    store = Store(":memory:")
+    with pytest.raises(ValueError):
+        create_app(store, DemoProvider(), token="short", auto_scan=False)
+    hub = "http://127.0.0.1:47000"
+    app = create_app(store, DemoProvider(), token=TOKEN, origins=[hub], auto_scan=False)
+    with TestClient(app, base_url="http://127.0.0.1") as c:
+        assert c.get(f"/api/status?token={TOKEN}").status_code == 401  # header only, never in a URL
+        r = c.get("/api/status", headers={**AUTH, "Origin": hub})
+        assert r.status_code == 200 and r.headers["access-control-allow-origin"] == hub
+        assert r.headers["cache-control"] == "no-store" and r.headers["x-content-type-options"] == "nosniff"
+        assert f"frame-ancestors 'self' {hub}" in r.headers["content-security-policy"]
+        other = c.get("/api/status", headers={**AUTH, "Origin": "http://127.0.0.1:9999"})
+        assert "access-control-allow-origin" not in other.headers
+        pre = c.options("/api/status", headers={"Origin": hub, "Access-Control-Request-Method": "GET",
+                                                "Access-Control-Request-Headers": "x-hub-token"})
+        assert pre.status_code == 200
+        assert c.get("/docs", headers=AUTH).status_code == 404 and c.get("/health").status_code == 200
+    # No origins: same origin only, so no CORS at all.
+    with TestClient(create_app(store, DemoProvider(), token=TOKEN, auto_scan=False), base_url="http://127.0.0.1") as c:
+        r = c.get("/api/status", headers={**AUTH, "Origin": hub})
+        assert "access-control-allow-origin" not in r.headers and "frame-ancestors 'self'" in r.headers["content-security-policy"]

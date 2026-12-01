@@ -207,6 +207,9 @@ def parse_feed(xml: bytes | str, url: str) -> list[FeedItem]:
             cats = [_text(c) for c in e.findall("category")]
         title, summary = _clean(title), _clean(summary)[:500]
         cats = [_clean(c) for c in cats if c]
+        link = link.strip()
+        if not link.lower().startswith(("http://", "https://")):  # never javascript:, data:, file: ...
+            link = ""
         if not title or not (guid or link):
             continue
         item = FeedItem(guid=f"{name}:{guid or link}", feed=name, title=title, link=link,

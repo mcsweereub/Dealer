@@ -55,6 +55,8 @@ export interface Offer {
   pence_per_km: number | null;
   days_away: number | null;
   leave_days: number | null;
+  ground_cost: number;
+  door_price: number;
 }
 
 export interface HolidayBreak {
@@ -169,6 +171,7 @@ export interface Settings {
   positioning_hubs: string[];
   positioning_months: number;
   holidays_enabled: boolean;
+  airport_costs: Record<string, number>;
   leave_count_travel_days: boolean;
   google_enabled: boolean;
   google_monthly_budget: number;

@@ -46,6 +46,8 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     # Bank holidays: trips around each England & Wales bank-holiday break in the discovery window
     "holidays_enabled": True,
     "leave_count_travel_days": True,  # a trip's first and last day need leave if they're workdays
+    # What getting to each London airport and back costs you (GBP per person), e.g. {"STN": 20}
+    "airport_costs": {},
     # Ryanair fare finder (unofficial endpoint, opt-in): live fares from these airports
     "ryanair_enabled": False,
     "ryanair_airports": ["STN", "LTN", "LGW"],
@@ -352,7 +354,9 @@ class Store:
         return self._rows(sql, [*args, limit])
 
     def cheapest_per_destination(self, scope: str, month: str | None = None, max_price: float | None = None,
-                                 min_nights: int | None = None, max_nights: int | None = None) -> list[dict[str, Any]]:
+                                 min_nights: int | None = None, max_nights: int | None = None,
+                                 airport_costs: dict[str, float] | None = None) -> list[dict[str, Any]]:
+        """Cheapest fare per destination, counting what getting to the airport costs (half for one-ways)."""
         where, args = ["active=1", "scope=?"], [scope]
         if month:
             where.append("substr(depart_date, 1, 7)=?")
@@ -366,10 +370,19 @@ class Store:
         if max_nights is not None:
             where.append("(nights IS NULL OR nights<=?)")
             args.append(max_nights)
-        sql = (f"SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY destination ORDER BY price) AS rn, "
-               f"COUNT(*) OVER (PARTITION BY destination) AS options FROM offers WHERE {' AND '.join(where)}) "
-               f"WHERE rn=1 ORDER BY price")
-        return self._rows(sql, args)
+        costs = {k: float(v) for k, v in (airport_costs or {}).items() if v}
+        ground, gargs = "0", []
+        if costs:
+            ground = ("(CASE substr(origin_airport, 1, 3) " + " ".join("WHEN ? THEN ?" for _ in costs) +
+                      " ELSE 0 END) * (CASE WHEN return_date IS NULL THEN 0.5 ELSE 1 END)")
+            gargs = [x for kv in costs.items() for x in kv]
+        sql = (f"SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY destination ORDER BY price + {ground}, price) "
+               f"AS rn, COUNT(*) OVER (PARTITION BY destination) AS options, price + {ground} AS door "
+               f"FROM offers WHERE {' AND '.join(where)}) WHERE rn=1 ORDER BY door, price")
+        rows = self._rows(sql, [*gargs, *gargs, *args])
+        for r in rows:
+            r.pop("door", None)
+        return rows
 
     def set_status(self, oid: int, status: str) -> bool:
         with self.lock:

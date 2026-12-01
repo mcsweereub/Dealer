@@ -4,6 +4,8 @@ import { useApi, useLoad } from "../api";
 import { when } from "../format";
 import type { Settings } from "../types";
 
+const AIRPORTS: Record<string, string> = { LHR: "Heathrow", LGW: "Gatwick", STN: "Stansted", LTN: "Luton", LCY: "City", SEN: "Southend" };
+
 export function SettingsView({ shell }: { shell: Shell }) {
   const api = useApi();
   const loaded = useLoad(() => api.settings(), []);
@@ -100,6 +102,24 @@ export function SettingsView({ shell }: { shell: Shell }) {
         <label className="dlr-field"><span>Months ahead</span>
           <input className="dlr-num" type="number" min={1} max={12} value={s.positioning_months}
             onChange={(e) => set("positioning_months", Number(e.target.value))} /></label>
+      </div>
+
+      <h3 className="dlr-small">Getting to the airport</h3>
+      <p className="dlr-muted dlr-small">
+        What it costs you to get to each airport and back (train, coach, parking). Explore then picks the cheapest fare
+        door to door, and fare cards show the total. Leave blank for £0.
+      </p>
+      <div className="dlr-row">
+        {Object.entries(AIRPORTS).map(([code, name]) => (
+          <label key={code} className="dlr-field"><span>{name} £</span>
+            <input className="dlr-num" type="number" min={0} max={500} step={1} value={s.airport_costs[code] ?? ""}
+              onChange={(e) => {
+                const rest = { ...s.airport_costs };
+                delete rest[code];
+                const v = Number(e.target.value);
+                set("airport_costs", e.target.value && v > 0 ? { ...rest, [code]: v } : rest);
+              }} /></label>
+        ))}
       </div>
 
       <h3 className="dlr-small">Bank holidays (Explore → Bank holidays)</h3>

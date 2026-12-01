@@ -65,6 +65,12 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
               )}
             </span>
           </div>
+          {o.ground_cost > 0 && (
+            <div className="dlr-small dlr-muted" title="Your own figure for getting to this airport and back (Settings)">
+              {price(o.door_price, o.currency)} door to door, with {price(o.ground_cost, o.currency)} to get to{" "}
+              {o.origin_airport.slice(0, 3)}{o.return_date ? " and back" : ""}
+            </div>
+          )}
           <div className="dlr-badges">
             {o.grade === "great" && <span className="dlr-badge great">★ Great deal</span>}
             {o.grade === "good" && <span className="dlr-badge good">Good deal</span>}

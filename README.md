@@ -122,6 +122,13 @@ only when it beats the cheapest London fare to the same place (or when there is 
 compare). These are two separate tickets, and the UI says so. Positioning fares never count as deals
 on their own. Each hub adds 2 Travelpayouts searches per month to a scan.
 
+## Getting to the airport
+
+`airport_costs` (Settings) holds what getting to each London airport and back costs you, e.g.
+`{"STN": 40, "LGW": 10}`. Explore and Bank holidays then pick each destination's cheapest fare door to
+door (half the cost for a one-way), and fare cards show the total. The max-price filter still applies to
+the fare itself. Empty by default, so nothing changes until you fill it in.
+
 ## Bank holidays (Explore → Bank holidays)
 
 `holidays.py` works out England & Wales bank holidays from the rules (Easter, first/last Mondays,

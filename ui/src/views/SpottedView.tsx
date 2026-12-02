@@ -4,6 +4,7 @@ import { useApi, useLoad } from "../api";
 import { day, price, when } from "../format";
 import type { SpottedItem } from "../types";
 import { safeUrl } from "../safe-url";
+import { SourceTag } from "./SourceTag";
 
 type Show = "default" | "london" | "all";
 
@@ -125,7 +126,8 @@ function SpottedCard({ item: i, shell, onStatus }: {
           {i.ours && (
             <div className={`dlr-small ${cheaper ? "dlr-warn" : "dlr-muted"}`}
               title={`Dealer's cheapest current fare to ${i.destination_name} (${i.ours.source})`}>
-              Dealer's cheapest: {price(i.ours.price, i.ours.currency)} on {day(i.ours.depart_date)}
+              Dealer's cheapest: {price(i.ours.price, i.ours.currency)} on {day(i.ours.depart_date)}{" "}
+              <SourceTag source={i.ours.source} />
             </div>
           )}
         </div>

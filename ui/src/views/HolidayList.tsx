@@ -4,6 +4,7 @@ import { useApi, useLoad } from "../api";
 import { day, leave, price, stops } from "../format";
 import type { HolidayBreak, Offer } from "../types";
 import { FareCard } from "./FareCard";
+import { SourceTag } from "./SourceTag";
 
 /** Trips around each bank-holiday break: days away for the fewest days of annual leave. */
 export function HolidayList({ shell, region }: { shell: Shell; region: string }) {
@@ -80,6 +81,7 @@ function Tiles({ trips, open, onOpen, scanned }: { trips: Offer[]; open: Offer |
                 {o.days_away} days away · {leave(o.leave_days)}
                 {stops(o.transfers) && ` · ${stops(o.transfers)}`} · from {o.origin_airport}
               </div>
+              <div className="dlr-badges"><SourceTag source={o.source} /></div>
             </button>
           ))}
         </div>

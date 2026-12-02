@@ -201,6 +201,8 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     """The API wrapped in the hub contract: token (header only) + loopback Host, security headers,
     and CORS/framing only for `origins` (the hub, or the Vite dev server)."""
     scanner = Scanner(store, provider, google=google, extras=extras)
+    if provider.name != "demo":  # a key is set: drop demo fares left from before, never mix them in
+        store.purge_demo()
 
     def dec(o: dict[str, Any]) -> dict[str, Any]:
         return _decorate(o, store.get_settings())

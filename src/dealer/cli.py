@@ -24,6 +24,8 @@ def scan_main() -> None:
     settings.load_env()
     store = Store(args.db or settings.default_db_path())
     provider = providers.from_env()
+    if provider.name != "demo" and (n := store.purge_demo()) and not args.quiet:
+        print(f"Removed {n} demo fares (real data is in use now)")
     started = datetime.now().isoformat(timespec="seconds")
     sid = store.start_scan(args.scope, started)
     res = Scanner(store, provider, google=providers.google_from_env(), extras=[providers.RyanairFares()]).run(

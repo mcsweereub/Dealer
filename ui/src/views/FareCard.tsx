@@ -4,6 +4,7 @@ import { allIn, day, leave, nights, pct, price, stops, when } from "../format";
 import type { Offer } from "../types";
 import { PriceChart } from "./PriceChart";
 import { safeUrl } from "../safe-url";
+import { SourceTag } from "./SourceTag";
 
 /** One fare: where, when, how much, and why it's interesting. */
 export function FareCard({ offer, liveCheck, onChange, compact = false, watchName }: {
@@ -75,6 +76,7 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             <div className="dlr-small dlr-muted">No bag price for {o.airline || "this airline"} in Settings: check what the fare includes.</div>
           )}
           <div className="dlr-badges">
+            <SourceTag source={o.source} />
             {o.grade === "great" && <span className="dlr-badge great">★ Great deal</span>}
             {o.grade === "good" && <span className="dlr-badge good">Good deal</span>}
             {o.under_budget ? <span className="dlr-badge budget">Under your budget</span> : null}

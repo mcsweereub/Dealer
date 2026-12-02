@@ -39,7 +39,9 @@ export function SettingsView({ shell }: { shell: Shell }) {
       <dl className="dlr-kv">
         <dt>Discovery &amp; trips</dt>
         <dd>
-          {st?.demo ? <>Demo data (no key set)</> : <>Travelpayouts / Aviasales <span className="dlr-muted">(cached prices from recent searches)</span></>}
+          {st?.demo ? <>Demo data (no key set)</> : st?.provider === "none"
+            ? <>Off <span className="dlr-muted">(needs TRAVELPAYOUTS_TOKEN; no demo fares while another key is set)</span></>
+            : <>Travelpayouts / Aviasales <span className="dlr-muted">(cached prices from recent searches)</span></>}
           <span className={`dlr-dot ${st?.keys.travelpayouts ? "ok" : ""}`} /> {st?.keys.travelpayouts ? "token set" : "TRAVELPAYOUTS_TOKEN not set"}
         </dd>
         <dt>Google Flights</dt>

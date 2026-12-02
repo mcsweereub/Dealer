@@ -180,8 +180,8 @@ class Scanner:
         self.extras = list(extras or [])
         self.today = today
         self.google = GoogleChecker(store, google, today) if google else None
-        # Be polite to real APIs between calls; the demo provider needs no pause.
-        self.pause = pause if pause is not None else (0.0 if provider.name == "demo" else 0.3)
+        # Be polite to real APIs between calls; the demo/no-op providers need no pause.
+        self.pause = pause if pause is not None else (0.0 if provider.name in ("demo", "none") else 0.3)
 
     def plans(self, scope: str) -> list[Planned]:
         cfg, today = self.store.get_settings(), self.today()

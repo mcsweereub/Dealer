@@ -6,6 +6,7 @@ import type { Offer } from "../types";
 import { FareCard } from "./FareCard";
 import { HolidayList } from "./HolidayList";
 import { PositioningList } from "./PositioningList";
+import { SourceTag } from "./SourceTag";
 
 const REGIONS = ["Europe", "Middle East & Africa", "Asia", "North America", "Caribbean & Latin America", "Oceania"];
 
@@ -133,6 +134,7 @@ export function ExploreView({ shell }: { shell: Shell }) {
               {o.pence_per_km !== null && <span title="Pence per km flown (both ways for a return)"> · {o.pence_per_km.toFixed(1)}p/km</span>}
             </div>
             <div className="dlr-badges">
+              <SourceTag source={o.source} />
               {o.grade && o.discount !== null && (
                 <span className={`dlr-badge ${o.grade}`}>{o.grade === "great" ? "★ " : ""}{pct(o.discount)} below typical</span>
               )}

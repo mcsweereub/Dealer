@@ -130,9 +130,6 @@ function ScanBox({ status, onScan }: { status: Status | null; onScan: () => void
         <div className="dlr-muted dlr-small">
           {status?.last_scan ? <>Last scan {when(status.last_scan.started_at)}</> : "No scans yet"}
           {status?.next_scan && <><br />Next {when(status.next_scan)}</>}
-          {status?.google && (
-            <><br /><span title="Google Flights searches (SerpApi) used this month">Google {status.google.used_month}/{status.google.budget} this month</span></>
-          )}
           {s && (s.status === "error" || s.status === "partial") && (
             <div className={s.status === "error" ? "dlr-error" : "dlr-warn"} title={s.message}>
               {s.status === "error" ? "Last scan failed" : "Some searches failed"}
@@ -140,6 +137,39 @@ function ScanBox({ status, onScan }: { status: Status | null; onScan: () => void
           )}
         </div>
       )}
+      <SerpApiMeter status={status} />
+    </div>
+  );
+}
+
+/** SerpApi (Google Flights) searches: what Dealer used this month against your budget, and SerpApi's own count. */
+function SerpApiMeter({ status }: { status: Status | null }) {
+  if (!status) return null;
+  const g = status.google;
+  if (!g) {
+    return (
+      <div className="dlr-meter dlr-muted dlr-small" title="Set SERPAPI_KEY in .env for Google Flights checks">
+        SerpApi: {status.keys.serpapi ? "off" : "no key"}
+      </div>
+    );
+  }
+  const pctUsed = g.budget ? Math.min(100, Math.round((g.used_month / g.budget) * 100)) : 0;
+  const level = pctUsed >= 100 ? "full" : pctUsed >= 80 ? "high" : "";
+  return (
+    <div className="dlr-meter dlr-small"
+      title={`Google Flights searches through SerpApi. Automatic checks stop at your budget of ${g.budget} (Settings).`}>
+      <div className="dlr-meter-head">
+        <span>SerpApi</span>
+        <strong>{g.used_month}/{g.budget}</strong>
+      </div>
+      <div className={`dlr-progress ${level}`} role="meter" aria-label="SerpApi searches used this month"
+        aria-valuenow={g.used_month} aria-valuemin={0} aria-valuemax={g.budget}>
+        <div style={{ width: `${pctUsed}%` }} />
+      </div>
+      <div className="dlr-muted">
+        {g.used_today} today
+        {g.account_left !== null && <> · {g.account_left} left on account</>}
+      </div>
     </div>
   );
 }

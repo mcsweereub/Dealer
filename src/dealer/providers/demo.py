@@ -26,6 +26,16 @@ def _h(*parts: object) -> float:
     return int.from_bytes(d[:8], "big") / 2**64
 
 
+class NoFares:
+    """Stands in for the discovery source when a real key is set but not Travelpayouts': no fares
+    rather than demo ones, so real and made-up data never mix. Extras (Ryanair, Google) still run."""
+    name = "none"
+    cached = False
+
+    def search(self, query: FareQuery) -> list[Fare]:
+        return []
+
+
 class DemoProvider:
     name = "demo"
     cached = True

@@ -48,6 +48,11 @@ def duffel_token() -> str | None:
     return os.environ.get("DUFFEL_TOKEN") or None
 
 
+def any_fare_key() -> bool:
+    """True when any fare API key is set: then the app shows real data only, never demo fares."""
+    return bool(travelpayouts_token() or serpapi_key() or duffel_token())
+
+
 def imap_config() -> dict[str, str] | None:
     """Mailbox for price-alert emails (e.g. Gmail with an app password); None when not set up."""
     user, password = os.environ.get("ALERTS_IMAP_USER"), os.environ.get("ALERTS_IMAP_PASSWORD")
@@ -71,5 +76,5 @@ def smtp_config() -> dict | None:
 
 
 def provider_choice() -> str:
-    """'travelpayouts' | 'demo' | 'auto' (travelpayouts when its token is set, else demo)."""
+    """'travelpayouts' | 'demo' | 'auto' (travelpayouts when its token is set; demo only when no key is set)."""
     return (os.environ.get("DEALER_PROVIDER") or "auto").lower()

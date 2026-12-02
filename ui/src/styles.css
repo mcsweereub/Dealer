@@ -68,7 +68,9 @@
 .dlr .dlr-num { width: 6.5em; }
 
 .dlr-shell { display: grid; grid-template-columns: 196px 1fr; height: 100%; min-height: 100vh; }
-.dlr-nav { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--dlr-line); background: var(--dlr-surface); }
+/* Sticky, one screen tall: the scan box stays in view however long the page gets. */
+.dlr-nav { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--dlr-line); background: var(--dlr-surface);
+  position: sticky; top: 0; align-self: start; height: 100vh; box-sizing: border-box; overflow-y: auto; }
 .dlr-nav > button { justify-content: space-between; border-color: transparent; }
 .dlr-nav > button.on { background: var(--dlr-bg); border-color: var(--dlr-line); font-weight: 600; }
 .dlr-brand { font-weight: 700; font-size: 1.1rem; padding: 4px 8px 16px; }
@@ -78,6 +80,10 @@
 .dlr-scanbox .dlr-primary { justify-content: center; }
 .dlr-progress { height: 4px; background: var(--dlr-line); border-radius: 2px; overflow: hidden; }
 .dlr-progress > div { height: 100%; background: var(--dlr-accent); transition: width .3s; }
+.dlr-progress.high > div { background: var(--dlr-warning); }
+.dlr-progress.full > div { background: var(--dlr-high); }
+.dlr-meter { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--dlr-line); }
+.dlr-meter-head { display: flex; justify-content: space-between; }
 .dlr-main { padding: 22px 30px 40px; overflow: auto; min-width: 0; }
 
 .dlr-banner { padding: 8px 12px; border-radius: var(--dlr-radius-sm); margin-bottom: 14px; background: color-mix(in srgb, var(--dlr-warning) 14%, transparent); }
@@ -123,6 +129,8 @@
 .dlr-badge.budget { background: color-mix(in srgb, var(--dlr-accent) 16%, transparent); color: var(--dlr-accent); }
 .dlr-badge.low { background: transparent; border: 1px solid var(--dlr-line); color: var(--dlr-fg); }
 .dlr-badge.new { background: var(--dlr-accent); color: var(--dlr-on-accent); }
+.dlr-badge.dlr-src { background: transparent; border: 1px solid var(--dlr-line); color: var(--dlr-muted); font-weight: 500; }
+.dlr-badge.dlr-src.demo { background: color-mix(in srgb, var(--dlr-warning) 22%, transparent); color: var(--dlr-fg); border: 1px dashed var(--dlr-warning); }
 
 .dlr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .dlr .dlr-tile { display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 12px 14px; border-radius: var(--dlr-radius); border-left-width: 4px; }
@@ -188,7 +196,7 @@
 
 @media (max-width: 760px) {
   .dlr-shell { grid-template-columns: 1fr; }
-  .dlr-nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--dlr-line); }
+  .dlr-nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--dlr-line); height: auto; z-index: 1; }
   .dlr-nav-foot { margin: 0 0 0 auto; }
   .dlr-card-main, .dlr-watch-head { flex-direction: column; }
   .dlr-card-price, .dlr-watch-stats { text-align: left; }

@@ -3,6 +3,7 @@ import { useApi, useLoad } from "../api";
 import { day, nights, price } from "../format";
 import type { PositioningCombo } from "../types";
 import { safeUrl } from "../safe-url";
+import { SourceTags } from "./SourceTag";
 
 /** Long-haul trips that come out cheaper by starting from a nearby hub (two separate tickets). */
 export function PositioningList({ shell, month, region }: { shell: Shell; month: string; region: string }) {
@@ -45,6 +46,7 @@ function ComboCard({ c }: { c: PositioningCombo }) {
             {l.country && <span className="dlr-muted"> · {l.country}</span>}
             <span className="dlr-muted"> via {l.origin_airport_name}</span>
           </h3>
+          <div className="dlr-badges"><SourceTags sources={[p.source, l.source]} /></div>
           <div className="dlr-dates">
             <strong>{day(l.depart_date)}</strong> → <strong>{day(l.return_date)}</strong>
             <span className="dlr-muted"> · {nights(l.nights)}{l.airline && ` · ${l.airline}`}</span>

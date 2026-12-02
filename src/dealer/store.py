@@ -150,6 +150,13 @@ class Store:
             self._migrate_settings()
             if "delivered" not in {r[1] for r in self.db.execute("PRAGMA table_info(notifications)")}:
                 self.db.execute("ALTER TABLE notifications ADD COLUMN delivered INTEGER NOT NULL DEFAULT 1")
+            if "demo" not in {r[1] for r in self.db.execute("PRAGMA table_info(observations)")}:
+                # Databases made before demo history was flagged: history matching a demo fare is demo.
+                self.db.execute("ALTER TABLE observations ADD COLUMN demo INTEGER NOT NULL DEFAULT 0")
+                self.db.execute("UPDATE observations SET demo=1 WHERE EXISTS (SELECT 1 FROM offers o "
+                                "WHERE o.source='demo' AND o.route=observations.route "
+                                "AND o.depart_date=observations.depart_date "
+                                "AND COALESCE(o.return_date, '')=observations.return_date)")
             for table in ("offers", "feed_items"):  # databases made before alerts
                 if "notified" not in {r[1] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN notified INTEGER NOT NULL DEFAULT 0")
@@ -246,13 +253,26 @@ class Store:
 
     def record_observations(self, fares: Iterable[Fare], observed_on: date) -> None:
         rows = [(route_key(f.origin, f.destination, f.one_way), f.depart_date.isoformat(),
-                 f.return_date.isoformat() if f.return_date else "", observed_on.isoformat(), f.price)
+                 f.return_date.isoformat() if f.return_date else "", observed_on.isoformat(), f.price,
+                 int(f.source == "demo"))
                 for f in fares]
         with self.lock:
             self.db.executemany(
-                "INSERT INTO observations VALUES (?,?,?,?,?) ON CONFLICT(route, depart_date, return_date, "
-                "observed_on) DO UPDATE SET price=MIN(price, excluded.price)", rows)
+                "INSERT INTO observations (route, depart_date, return_date, observed_on, price, demo) "
+                "VALUES (?,?,?,?,?,?) ON CONFLICT(route, depart_date, return_date, observed_on) "
+                "DO UPDATE SET price=MIN(price, excluded.price), demo=(demo AND excluded.demo)", rows)
             self.db.commit()
+
+    def purge_demo(self) -> int:
+        """Delete demo fares, their price history and their alerts (once real data is in use).
+        Returns how many demo fares were removed."""
+        with self.lock:
+            self.db.execute("DELETE FROM notifications WHERE ref IN "
+                            "(SELECT 'offer:' || id FROM offers WHERE source='demo')")
+            n = self.db.execute("DELETE FROM offers WHERE source='demo'").rowcount
+            self.db.execute("DELETE FROM observations WHERE demo=1")
+            self.db.commit()
+        return n
 
     def history(self, route: str, since: date) -> list[HistoryRow]:
         rows = self._rows("SELECT depart_date, observed_on, price FROM observations WHERE route=? AND observed_on>=?",

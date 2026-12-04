@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -16,7 +16,8 @@ TODAY = date(2026, 11, 28)
 
 
 def hist(prices, depart=date(2027, 3, 10), seen=date(2026, 11, 20)):
-    return [(depart, seen, p) for p in prices]
+    # Observed every other day, so the history spans more than the week a verdict needs.
+    return [(depart, seen - timedelta(days=2 * i), p) for i, p in enumerate(prices)]
 
 
 def test_no_verdict_without_enough_history():
@@ -31,6 +32,15 @@ def test_grades_against_median():
     s = score_price(95, date(2027, 3, 12), h, TODAY)
     assert s.grade is None and s.baseline == 100 and s.new_low is False
     assert score_price(80, date(2027, 3, 12), h, TODAY).new_low is True
+
+
+def test_no_verdict_until_history_spans_a_week():
+    same_day = [(date(2027, 3, 10), date(2026, 11, 27), p) for p in [100, 110, 90, 100, 105, 95]]
+    s = score_price(50, date(2027, 3, 12), same_day, TODAY)
+    assert s.grade is None and s.baseline == 100 and s.history_days == 1 and s.new_low is False
+    week = [(d, seen - timedelta(days=6), p) for d, seen, p in same_day]
+    s = score_price(50, date(2027, 3, 12), same_day + week, TODAY)
+    assert s.grade == "great" and s.history_days == 7
 
 
 def test_same_month_baseline_preferred_when_enough():
@@ -141,7 +151,7 @@ def test_scan_scores_and_deactivates():
     common = [fare(depart_date=date(2027, 4, d), return_date=date(2027, 4, d + 4), price=100.0)
               for d in range(1, 9)]
     cheap = fare(depart_date=date(2027, 4, 20), return_date=date(2027, 4, 24), price=50.0)
-    store.put_settings({"discover_months": 6})
+    store.put_settings({"discover_months": 6, "min_history_days": 1})  # scoring here, not the week's wait
     sc = Scanner(store, FixedProvider([*common, cheap]), today=lambda: TODAY, pause=0)
     res = sc.run("discover")
     assert res.fares == 9 and res.deals == 1

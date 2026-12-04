@@ -73,7 +73,10 @@ function ComboCard({ c }: { c: PositioningCombo }) {
       <div className="dlr-actions">
         {safeUrl(l.link) && <a className="dlr-btn dlr-primary" href={safeUrl(l.link)} target="_blank" rel="noreferrer">Search long-haul ↗</a>}
         {safeUrl(p.link) && <a className="dlr-btn" href={safeUrl(p.link)} target="_blank" rel="noreferrer">Search London ↔ {p.destination_name} ↗</a>}
-        <span className="dlr-muted dlr-small dlr-push">cached prices · confirm both before booking</span>
+        <span className="dlr-muted dlr-small dlr-push">
+          {[p.source, l.source].includes("travelpayouts") ? "includes cached prices · " : "fares as at the last scan · "}
+          confirm both before booking
+        </span>
       </div>
     </article>
   );

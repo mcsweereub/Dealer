@@ -112,6 +112,52 @@ _ROWS: list[tuple[str, str, str, str]] = [
 
 PLACES: dict[str, Place] = {r[0]: Place(*r) for r in _ROWS}
 
+# Finer areas inside each region, for the region filters. Most go by country; a few by place
+# (the Canaries, Madeira and the Azores are their own holiday market).
+SUBREGIONS: dict[str, list[str]] = {
+    _E: ["UK & Ireland", "Western Europe", "Spain & Portugal", "Canaries & Atlantic islands", "Italy & Malta",
+         "Greece, Cyprus & Turkey", "Balkans & Adriatic", "Central Europe", "Nordics & Baltics"],
+    _M: ["Middle East", "North Africa", "Sub-Saharan Africa & islands"],
+    _A: ["South-East Asia", "East Asia", "South Asia & Maldives"],
+    _N: ["USA", "Canada"],
+    _C: ["Mexico & Caribbean", "Central & South America"],
+    _O: ["Australia & New Zealand"],
+}
+_SUB_BY_COUNTRY: dict[str, str] = {
+    **dict.fromkeys(["United Kingdom", "Ireland", "Jersey"], "UK & Ireland"),
+    **dict.fromkeys(["France", "Netherlands", "Belgium", "Germany", "Switzerland", "Austria"], "Western Europe"),
+    **dict.fromkeys(["Spain", "Portugal"], "Spain & Portugal"),
+    **dict.fromkeys(["Italy", "Malta"], "Italy & Malta"),
+    **dict.fromkeys(["Greece", "Cyprus", "Turkey"], "Greece, Cyprus & Turkey"),
+    **dict.fromkeys(["Croatia", "Slovenia", "Montenegro", "Albania", "Serbia", "Bulgaria", "Romania"],
+                    "Balkans & Adriatic"),
+    **dict.fromkeys(["Czechia", "Hungary", "Poland"], "Central Europe"),
+    **dict.fromkeys(["Denmark", "Sweden", "Norway", "Finland", "Iceland", "Estonia", "Latvia", "Lithuania"],
+                    "Nordics & Baltics"),
+    **dict.fromkeys(["UAE", "Qatar", "Oman", "Jordan", "Israel"], "Middle East"),
+    **dict.fromkeys(["Egypt", "Morocco", "Tunisia"], "North Africa"),
+    **dict.fromkeys(["South Africa", "Kenya", "Tanzania", "Mauritius", "Seychelles", "Cape Verde", "Gambia", "Ghana"],
+                    "Sub-Saharan Africa & islands"),
+    **dict.fromkeys(["Thailand", "Singapore", "Malaysia", "Indonesia", "Philippines", "Vietnam"], "South-East Asia"),
+    **dict.fromkeys(["Hong Kong", "Japan", "South Korea", "Taiwan", "China"], "East Asia"),
+    **dict.fromkeys(["India", "Sri Lanka", "Maldives", "Nepal"], "South Asia & Maldives"),
+    "United States": "USA", "Canada": "Canada",
+    **dict.fromkeys(["Mexico", "Cuba", "Barbados", "Antigua and Barbuda", "Saint Lucia", "Jamaica",
+                     "Dominican Republic", "Grenada", "Trinidad and Tobago"], "Mexico & Caribbean"),
+    **dict.fromkeys(["Peru", "Colombia", "Brazil", "Argentina", "Chile", "Costa Rica"], "Central & South America"),
+    **dict.fromkeys(["Australia", "New Zealand"], "Australia & New Zealand"),
+}
+_SUB_BY_CODE = dict.fromkeys(["TCI", "TFS", "LPA", "ACE", "FUE", "FNC", "PDL"], "Canaries & Atlantic islands")
+
+
+def subregion_of(code: str, country: str) -> str | None:
+    return _SUB_BY_CODE.get(code) or _SUB_BY_COUNTRY.get(country)
+
+
+def in_region(row: dict, region: str) -> bool:
+    """A region filter value is either a whole region ("Europe") or an area in one ("Nordics & Baltics")."""
+    return row.get("region") == region or row.get("subregion") == region
+
 # Airport -> city code, for providers that answer with airports.
 AIRPORT_CITY: dict[str, str] = {
     **dict.fromkeys(LONDON_AIRPORTS, LONDON),
@@ -134,10 +180,11 @@ def describe(code: str) -> dict:
     code = (code or "").upper()
     p = PLACES.get(code) or PLACES.get(city_of(code))
     if code in LONDON_AIRPORTS:
-        return {"code": code, "name": f"London {LONDON_AIRPORTS[code]}", "country": "United Kingdom", "region": _E}
+        return {"code": code, "name": f"London {LONDON_AIRPORTS[code]}", "country": "United Kingdom", "region": _E,
+                "subregion": "UK & Ireland"}
     if p:
-        return {**asdict(p), "code": code}
-    return {"code": code, "name": code, "country": "", "region": "Other"}
+        return {**asdict(p), "code": code, "subregion": subregion_of(p.code, p.country)}
+    return {"code": code, "name": code, "country": "", "region": "Other", "subregion": None}
 
 
 def region_of(code: str) -> str:

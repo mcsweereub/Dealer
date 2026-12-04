@@ -3,12 +3,11 @@ import type { Shell } from "../App";
 import { useApi, useLoad } from "../api";
 import { day, isoDate, monthName, nextMonths, nights, pct, price, stops } from "../format";
 import type { Offer } from "../types";
-import { FareCard } from "./FareCard";
+import { AltPrices, FareCard } from "./FareCard";
 import { HolidayList } from "./HolidayList";
 import { PositioningList } from "./PositioningList";
 import { SourceTag } from "./SourceTag";
-
-const REGIONS = ["Europe", "Middle East & Africa", "Asia", "North America", "Caribbean & Latin America", "Oceania"];
+import { AirportSelect, Check, LENGTHS, LengthSelect, RegionSelect, SourceSelect, type Length } from "./Filters";
 
 /** "Anywhere from London": the cheapest current fare to each destination. */
 export function ExploreView({ shell }: { shell: Shell }) {
@@ -16,17 +15,22 @@ export function ExploreView({ shell }: { shell: Shell }) {
   const [month, setMonth] = useState("");
   const [region, setRegion] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
-  const [length, setLength] = useState("any");
-  const [sort, setSort] = useState<"price" | "value" | "saving">("price");
+  const [length, setLength] = useState<Length>("any");
+  const [sort, setSort] = useState<"price" | "value" | "saving" | "distance">("price");
+  const [more, setMore] = useState(false);
+  const [direct, setDirect] = useState(false);
+  const [source, setSource] = useState("");
+  const [airport, setAirport] = useState("");
+  const [rated, setRated] = useState(false);
+  const extraFilters = [direct, source, airport, rated].filter(Boolean).length;
   const [mode, setMode] = useState<"london" | "hub" | "holiday">("london");
   const [open, setOpen] = useState<Offer | null>(null);
-  const [lo, hi] = ({ any: [undefined, undefined], weekend: [1, 4], week: [5, 9], long: [10, 30] } as const)[
-    length as "any" | "weekend" | "week" | "long"
-  ];
+  const [lo, hi] = LENGTHS[length];
 
   const { data, error, loading } = useLoad(
-    () => api.explore({ month, region, max_price: maxPrice ? Number(maxPrice) : undefined, min_nights: lo, max_nights: hi, sort }),
-    [month, region, maxPrice, length, sort, shell.dataVersion],
+    () => api.explore({ month, region, max_price: maxPrice ? Number(maxPrice) : undefined, min_nights: lo, max_nights: hi, sort,
+      direct, source, origin_airport: airport, rated }),
+    [month, region, maxPrice, length, sort, direct, source, airport, rated, shell.dataVersion],
   );
   const rows = data?.destinations ?? [];
 
@@ -68,16 +72,8 @@ export function ExploreView({ shell }: { shell: Shell }) {
           <option value="">Any month</option>
           {nextMonths(12).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
         </select>}
-        {mode === "london" && <select value={length} onChange={(e) => setLength(e.target.value)} aria-label="Trip length">
-          <option value="any">Any length</option>
-          <option value="weekend">Weekend (1–4 nights)</option>
-          <option value="week">About a week (5–9)</option>
-          <option value="long">Longer (10+)</option>
-        </select>}
-        <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Region">
-          <option value="">Anywhere</option>
-          {REGIONS.map((r) => <option key={r}>{r}</option>)}
-        </select>
+        {mode === "london" && <LengthSelect value={length} onChange={setLength} />}
+        <RegionSelect value={region} onChange={setRegion} />
         {mode === "london" && <>
         <input className="dlr-num" type="number" min={0} placeholder="Max £" value={maxPrice}
           onChange={(e) => setMaxPrice(e.target.value)} aria-label="Maximum price" />
@@ -86,10 +82,23 @@ export function ExploreView({ shell }: { shell: Shell }) {
           <option value="price">Cheapest</option>
           <option value="value">Best value per km</option>
           <option value="saving">Biggest saving</option>
+          <option value="distance">Nearest first</option>
         </select>
+        <button className="dlr-quiet" aria-expanded={more} onClick={() => setMore(!more)}>
+          More filters{extraFilters ? ` (${extraFilters})` : ""}
+        </button>
         <span className="dlr-muted dlr-small">{loading ? "Loading…" : `${rows.length} destinations`}</span>
         </>}
       </div>
+      {mode === "london" && more && (
+        <div className="dlr-toolbar dlr-more">
+          <AirportSelect value={airport} onChange={setAirport} />
+          <SourceSelect value={source} onChange={setSource} />
+          <Check checked={direct} onChange={setDirect}>Direct only</Check>
+          <Check checked={rated} onChange={setRated} title="Only places whose cheapest fare is rated good or great">Deals only</Check>
+          <button className="dlr-link" onClick={() => { setDirect(false); setSource(""); setAirport(""); setRated(false); }}>Clear</button>
+        </div>
+      )}
       {mode === "holiday" && <HolidayList shell={shell} region={region} />}
       {mode === "hub" && <PositioningList shell={shell} month={month} region={region} />}
       {mode === "london" && error && <p className="dlr-error">{error}</p>}
@@ -133,8 +142,9 @@ export function ExploreView({ shell }: { shell: Shell }) {
               {o.distance_km !== null ? `${o.distance_km.toLocaleString("en-GB")} km` : ""}
               {o.pence_per_km !== null && <span title="Pence per km flown (both ways for a return)"> · {o.pence_per_km.toFixed(1)}p/km</span>}
             </div>
+            <AltPrices o={o} />
             <div className="dlr-badges">
-              <SourceTag source={o.source} />
+              <SourceTag source={o.source} seen={o.last_seen} />
               {o.grade && o.discount !== null && (
                 <span className={`dlr-badge ${o.grade}`}>{o.grade === "great" ? "★ " : ""}{pct(o.discount)} below typical</span>
               )}

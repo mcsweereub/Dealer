@@ -33,6 +33,12 @@ It must work both standalone (`dealer-gui`) and as a hub tab (`manifest.json`, `
 - Alert emails only go to the user's own configured address, off by default; same password hygiene
   (`SmtpMailer` scrubs it). Tests use a fake mailer, never real SMTP.
 
+- Region filters accept a region or an area in it: `places.SUBREGIONS` is mirrored in ui/src/regions.ts
+  (keep both in step). No deal grade until a route's history spans `min_history_days` (default 7).
+- Scans run every 48h (app setting) plus a Windows task "Dealer scan" every 2 days at 09:00 running
+  `dealer-scan -q --skip-if-recent 40`, so the two never double up. Don't make scans more frequent
+  without asking: it spends quota for little extra price history.
+
 ## Checks
 - `uv run pytest`, `uv run ruff check src tests`; UI: `cd ui; npm run build` (runs tsc).
   Node is at `C:\Program Files\nodejs` (on the PowerShell PATH, not Git Bash).

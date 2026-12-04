@@ -4,7 +4,7 @@ import { allIn, day, leave, nights, pct, price, stops, when } from "../format";
 import type { Offer } from "../types";
 import { PriceChart } from "./PriceChart";
 import { safeUrl } from "../safe-url";
-import { SourceTag } from "./SourceTag";
+import { SOURCES, SourceTag, sourceLabel } from "./SourceTag";
 
 /** One fare: where, when, how much, and why it's interesting. */
 export function FareCard({ offer, liveCheck, onChange, compact = false, watchName }: {
@@ -41,7 +41,7 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
   };
 
   return (
-    <article className={`dlr-card ${o.grade ? `dlr-${o.grade}` : ""} ${compact ? "dlr-compact" : ""}`}>
+    <article className={`dlr-card ${o.grade ? `dlr-${o.grade}` : o.under_budget ? "dlr-budget" : ""} ${compact ? "dlr-compact" : ""}`}>
       <div className="dlr-card-main">
         <div className="dlr-card-where">
           <h3>
@@ -76,7 +76,7 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             <div className="dlr-small dlr-muted">No bag price for {o.airline || "this airline"} in Settings: check what the fare includes.</div>
           )}
           <div className="dlr-badges">
-            <SourceTag source={o.source} />
+            <SourceTag source={o.source} seen={o.last_seen} />
             {o.grade === "great" && <span className="dlr-badge great">★ Great deal</span>}
             {o.grade === "good" && <span className="dlr-badge good">Good deal</span>}
             {o.under_budget ? <span className="dlr-badge budget">Under your budget</span> : null}
@@ -98,12 +98,14 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
         <div className="dlr-card-price">
           <div className="dlr-price">{price(o.price, o.currency)}</div>
           {o.discount !== null && o.baseline !== null ? (
-            <div className={o.discount > 0 ? "dlr-saving" : "dlr-muted"}>
+            <div className={o.discount > 0 && o.grade ? "dlr-saving" : "dlr-muted"}>
               {o.discount > 0 ? `${pct(o.discount)} below` : `${pct(-o.discount)} above`} typical {price(o.baseline, o.currency)}
             </div>
           ) : (
             <div className="dlr-muted dlr-small">building price history</div>
           )}
+          <HistoryNote o={o} />
+          <AltPrices o={o} />
           {o.google_low !== null && o.google_high !== null && (
             <div className="dlr-muted dlr-small">Google typical {price(o.google_low, o.currency)}–{price(o.google_high, o.currency)}</div>
           )}
@@ -138,24 +140,44 @@ export function FareCard({ offer, liveCheck, onChange, compact = false, watchNam
             Dismiss
           </button>
         ) : null}
-        {o.source === "google" && (
-          <span className="dlr-muted dlr-small dlr-push" title="From a Google Flights search via SerpApi">
-            Google Flights price · checked {when(o.last_seen)}
-          </span>
-        )}
-        {o.source === "ryanair" && (
-          <span className="dlr-muted dlr-small dlr-push" title="Live fare from Ryanair's fare finder at the time of the scan">
-            Ryanair fare · checked {when(o.last_seen)}
-          </span>
-        )}
-        {o.source === "travelpayouts" && (
-          <span className="dlr-muted dlr-small dlr-push" title="Cached prices from recent Aviasales searches; confirm before booking">
-            cached price · seen {when(o.last_seen)}
-          </span>
-        )}
       </div>
       {err && <div className="dlr-error dlr-small">{err}</div>}
       {open && <PriceChart route={o.route} scope={o.scope} highlightId={o.id} currency={o.currency} />}
     </article>
+  );
+}
+
+/** How much price history the rating rests on; ratings wait until there is enough. */
+export function HistoryNote({ o }: { o: Offer }) {
+  const days = o.history_days ?? 0;
+  const needed = o.history_needed ?? 7;
+  if (!days) return null;
+  const title = "Days between the first and last time Dealer recorded prices for this route";
+  return days < needed ? (
+    <div className="dlr-muted dlr-small" title={title}>
+      {days} of {needed} days of prices: rated once there's a week's record
+    </div>
+  ) : (
+    <div className="dlr-muted dlr-small" title={title}>based on {days} days of prices</div>
+  );
+}
+
+/** What other sources have for the same trip, e.g. a live Ryanair fare next to a cached one. */
+export function AltPrices({ o }: { o: Offer }) {
+  if (!o.alts?.length) return null;
+  return (
+    <div className="dlr-small dlr-alts">
+      {o.alts.map((a) => {
+        const diff = a.price - o.price;
+        return (
+          <div key={a.source} title={`${SOURCES[a.source]?.[1] ?? a.source}. Checked ${when(a.last_seen)}.`}>
+            <span className="dlr-muted">{sourceLabel(a.source)}:</span> {price(a.price, a.currency)}
+            {Math.abs(diff) >= 1 && (
+              <span className={diff < 0 ? "dlr-cheaper" : "dlr-muted"}> ({diff < 0 ? "−" : "+"}{price(Math.abs(diff), a.currency)})</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }

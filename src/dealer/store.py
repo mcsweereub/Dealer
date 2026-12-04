@@ -27,7 +27,7 @@ SETTINGS_DEFAULTS: dict[str, Any] = {
     "discover_max_nights": 14,
     "discover_max_price": None,
     "discover_direct_only": False,
-    "scan_interval_hours": 6,
+    "scan_interval_hours": 48,      # every 2 days builds a price record without wasting searches
     "auto_scan": True,
     **SCORING_DEFAULTS,
     "watch_drop_alert": 0.15,       # a trip fare this much below its first-seen price counts as a deal
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS offers (
   first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
   live_price REAL, live_currency TEXT, live_summary TEXT, live_checked_at TEXT,
   google_level TEXT, google_low REAL, google_high REAL, google_checked_at TEXT,
-  notified INTEGER NOT NULL DEFAULT 0, first_price REAL);
+  notified INTEGER NOT NULL DEFAULT 0, first_price REAL, history_days INTEGER);
 CREATE TABLE IF NOT EXISTS api_usage (
   day TEXT NOT NULL, provider TEXT NOT NULL, searches INTEGER NOT NULL, PRIMARY KEY (day, provider));
 CREATE TABLE IF NOT EXISTS feed_items (
@@ -144,6 +144,8 @@ class Store:
                               ("google_checked_at", "TEXT")):
                 if col not in cols:  # databases made before Google support
                     self.db.execute(f"ALTER TABLE offers ADD COLUMN {col} {kind}")
+            if "history_days" not in cols:  # databases made before the history-length check
+                self.db.execute("ALTER TABLE offers ADD COLUMN history_days INTEGER")
             if "first_price" not in cols:  # databases made before price-drop tracking
                 self.db.execute("ALTER TABLE offers ADD COLUMN first_price REAL")
                 self.db.execute("UPDATE offers SET first_price=COALESCE(prev_price, price)")
@@ -279,6 +281,10 @@ class Store:
                           (route, since.isoformat()))
         return [(date.fromisoformat(r["depart_date"]), date.fromisoformat(r["observed_on"]), r["price"]) for r in rows]
 
+    def history_since(self) -> str | None:
+        """First day any (real) price was recorded: deal ratings start min_history_days after it."""
+        return self._rows("SELECT MIN(observed_on) AS d FROM observations WHERE demo=0")[0]["d"]
+
     def history_daily(self, route: str, since: date) -> list[dict[str, Any]]:
         """Cheapest price seen per day of observation (for a trend line)."""
         return self._rows("SELECT observed_on AS day, MIN(price) AS price, COUNT(*) AS n FROM observations "
@@ -319,6 +325,7 @@ class Store:
                 airline=f.airline, flight_number=f.flight_number, transfers=f.transfers,
                 return_transfers=f.return_transfers, duration_min=f.duration_min, link=f.link, source=f.source,
                 baseline=s.baseline, discount=s.discount, samples=s.samples, grade=s.grade, new_low=int(s.new_low),
+                history_days=s.history_days,
                 under_budget=int(under_budget), interesting=int(interesting), status=status, active=1,
                 first_seen=now, last_seen=now, first_price=first)
             if fresh:
@@ -392,9 +399,19 @@ class Store:
 
     def cheapest_per_destination(self, scope: str, month: str | None = None, max_price: float | None = None,
                                  min_nights: int | None = None, max_nights: int | None = None,
-                                 extra: Callable[[dict[str, Any]], float] | None = None) -> list[dict[str, Any]]:
+                                 extra: Callable[[dict[str, Any]], float] | None = None, *,
+                                 direct_only: bool = False, source: str | None = None,
+                                 origin_airport: str | None = None) -> list[dict[str, Any]]:
         """Cheapest fare per destination. With `extra` (airport + bags, see costs.py), cheapest all in."""
         where, args = ["active=1", "scope=?"], [scope]
+        if direct_only:
+            where.append("transfers=0 AND COALESCE(return_transfers, 0)=0")
+        if source:
+            where.append("source=?")
+            args.append(source)
+        if origin_airport:
+            where.append("origin_airport=?")
+            args.append(origin_airport)
         if month:
             where.append("substr(depart_date, 1, 7)=?")
             args.append(month)
@@ -422,6 +439,23 @@ class Store:
                 best[dest] = (total, r)
         out = [r | {"options": options[d]} for d, (_, r) in best.items()]
         out.sort(key=lambda r: (best[r["destination"]][0], r["price"]))
+        return out
+
+    def alternatives(self, ids: Iterable[int]) -> dict[int, list[dict[str, Any]]]:
+        """For each offer, the cheapest current price other sources have for the same trip (route and
+        dates, any London airport), e.g. a live Ryanair fare next to a cached Travelpayouts one."""
+        ids = list(dict.fromkeys(ids))
+        out: dict[int, list[dict[str, Any]]] = {}
+        for i in range(0, len(ids), 500):  # SQLite caps bound parameters
+            chunk = ids[i:i + 500]
+            rows = self._rows(
+                f"SELECT a.id AS id, b.source AS source, MIN(b.price) AS price, b.currency AS currency, "
+                f"MAX(b.last_seen) AS last_seen FROM offers a JOIN offers b ON b.route=a.route "
+                f"AND b.depart_date=a.depart_date AND COALESCE(b.return_date, '')=COALESCE(a.return_date, '') "
+                f"AND b.source!=a.source AND b.active=1 AND b.currency=a.currency "
+                f"WHERE a.id IN ({', '.join('?' * len(chunk))}) GROUP BY a.id, b.source ORDER BY price", chunk)
+            for r in rows:
+                out.setdefault(r.pop("id"), []).append(r)
         return out
 
     def set_status(self, oid: int, status: str) -> bool:

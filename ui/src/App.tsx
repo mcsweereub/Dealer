@@ -170,6 +170,12 @@ function SerpApiMeter({ status }: { status: Status | null }) {
         {g.used_today} today
         {g.account_left !== null && <> · {g.account_left} left on account</>}
       </div>
+      {g.next_scan && (
+        <div className="dlr-muted" title="Google checks only cover your trips (My trips), each at most once per check interval">
+          Next scan: {g.next_scan.searches ? `~${g.next_scan.searches} searches (${g.next_scan.trips} trip${g.next_scan.trips === 1 ? "" : "s"})` : "no searches"}
+          {g.next_scan.waiting > 0 && <>, {g.next_scan.waiting} waiting for budget</>}
+        </div>
+      )}
     </div>
   );
 }

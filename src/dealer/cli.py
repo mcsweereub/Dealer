@@ -4,7 +4,7 @@ found even when the app isn't open."""
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import providers, settings
@@ -20,9 +20,16 @@ def scan_main() -> None:
     ap.add_argument("--scope", default="all", help="all | discover | watches | watch:<id>")
     ap.add_argument("--db", type=Path)
     ap.add_argument("-q", "--quiet", action="store_true")
+    ap.add_argument("--skip-if-recent", type=float, metavar="HOURS",
+                    help="do nothing if a full scan finished within this many hours (e.g. the app already scanned)")
     args = ap.parse_args()
     settings.load_env()
     store = Store(args.db or settings.default_db_path())
+    if args.skip_if_recent and (last := store.last_finished_scan("all")):
+        age = datetime.now() - datetime.fromisoformat(last["started_at"])
+        if age < timedelta(hours=args.skip_if_recent):
+            print(f"Skipped: last full scan was {age.total_seconds() / 3600:.0f}h ago")
+            raise SystemExit(0)
     provider = providers.from_env()
     if provider.name != "demo" and (n := store.purge_demo()) and not args.quiet:
         print(f"Removed {n} demo fares (real data is in use now)")
@@ -46,3 +53,7 @@ def scan_main() -> None:
     if alerts and not args.quiet:
         print(f"[alerts] {len(alerts)}: " + "; ".join(a["title"] for a in alerts[:5]))
     raise SystemExit(0 if status != "error" else 1)
+
+
+if __name__ == "__main__":
+    scan_main()

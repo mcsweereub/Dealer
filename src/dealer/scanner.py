@@ -165,7 +165,7 @@ class ScanResult:
         if self.google_searches:
             msg += f"; {self.google_searches} Google searches"
         if self.notes:
-            msg += f"; skipped: {'; '.join(self.notes)}"
+            msg += f"; notes: {'; '.join(self.notes)}"
         return msg
 
 

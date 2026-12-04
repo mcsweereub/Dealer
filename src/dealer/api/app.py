@@ -87,6 +87,7 @@ class SettingsIn(BaseModel):
     good_discount: float | None = Field(default=None, gt=0, lt=1)
     great_discount: float | None = Field(default=None, gt=0, lt=1)
     min_samples: int | None = Field(default=None, ge=2, le=100)
+    min_history_days: int | None = Field(default=None, ge=1, le=60)
     watch_drop_alert: float | None = Field(default=None, ge=0, lt=1)
     positioning_enabled: bool | None = None
     holidays_enabled: bool | None = None
@@ -173,6 +174,7 @@ def _decorate(o: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str,
     cfg = cfg or {}
     d = places.describe(o["destination"])
     o["destination_name"], o["country"], o["region"] = d["name"], d["country"], d["region"]
+    o["subregion"] = d["subregion"]
     o["destination_airport_name"] = places.describe(o["destination_airport"])["name"]
     o["origin_airport_name"] = places.describe(o["origin_airport"])["name"]
     km = places.distance_km(o["destination"], o["origin"])
@@ -183,6 +185,7 @@ def _decorate(o: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str,
     o["drop"] = round(1 - o["price"] / fp, 3) if fp and o["price"] < fp else None
     o.update(costs.extras(o, cfg))
     o["airline_code"] = costs.airline_code(o.get("airline"))
+    o["history_needed"] = int(cfg.get("min_history_days") or 7)
     if o["return_date"]:
         dep, ret = date.fromisoformat(o["depart_date"]), date.fromisoformat(o["return_date"])
         o["days_away"] = (ret - dep).days + 1
@@ -224,7 +227,9 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
     def google_status() -> dict[str, Any] | None:
         if not google:
             return None
-        out = GoogleChecker(store, google).budget()
+        checker = GoogleChecker(store, google)
+        out = checker.budget()
+        out["next_scan"] = checker.estimate(store.watches())
         # SerpApi's own count (free to ask); refreshed at most every 10 minutes.
         now = time.monotonic()
         if now - account_cache.get('at', -1e9) > 600:
@@ -268,39 +273,77 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
                        "held": len(store.undelivered_notifications())}
             if notifier else None,
             "live_check": live is not None, "live_source": live.name if live else None, "scan": jobs.snapshot(), "next_scan": jobs.next_auto_scan(),
+            "history_since": store.history_since(),
+            "min_history_days": int(store.get_settings()["min_history_days"]),
             "last_scan": store.last_finished_scan("all"), "recent_scans": store.scans(5), "counts": store.counts(),
         }
 
     # --- deals & offers -------------------------------------------------------------------
 
+    def with_alts(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Adds `alts`: what other sources (Ryanair live, Google, cached) say for the same trip."""
+        alts = store.alternatives(r["id"] for r in rows)
+        for r in rows:
+            r["alts"] = alts.get(r["id"], [])
+        return rows
+
+    def trip_filter(r: dict[str, Any], *, direct: bool, source: str | None, origin_airport: str | None,
+                    min_nights: int | None, max_nights: int | None) -> bool:
+        if direct and (r["transfers"] or r["return_transfers"]):
+            return False
+        if source and r["source"] != source:
+            return False
+        if origin_airport and r["origin_airport"] != origin_airport:
+            return False
+        n = r["nights"]
+        if n is not None and ((min_nights is not None and n < min_nights) or (max_nights is not None and n > max_nights)):
+            return False
+        return True
+
     @app.get("/api/deals")
     def deals(kind: Literal["all", "discover", "watch"] = "all", watch_id: int | None = None,
               region: str | None = None, month: str | None = None, max_price: float | None = None,
-              sort: Literal["score", "price", "date", "recent"] = "score", limit: int = 300) -> dict[str, Any]:
+              sort: Literal["score", "price", "date", "recent"] = "score", limit: int = 300,
+              show: Literal["all", "top", "rated", "budget"] = "all", unread: bool = False, direct: bool = False,
+              source: str | None = None, origin_airport: str | None = None,
+              min_nights: int | None = None, max_nights: int | None = None) -> dict[str, Any]:
+        """show: top = great deals or under your budget, rated = good or great, budget = under budget."""
         rows = store.offers(scope="discover" if kind == "discover" else None, watch_id=watch_id,
                             no_positioning=True,
                             watches_only=kind == "watch", interesting=True, month=month, max_price=max_price,
-                            order=sort, limit=min(limit, 1000))
+                            order=sort, limit=1000)
+        keep = {"all": lambda r: True, "top": lambda r: r["grade"] == "great" or bool(r["under_budget"]),
+                "rated": lambda r: r["grade"] in ("good", "great"), "budget": lambda r: bool(r["under_budget"])}[show]
+        rows = [r for r in rows if keep(r) and (not unread or r["status"] == "new")
+                and trip_filter(r, direct=direct, source=source, origin_airport=origin_airport,
+                                min_nights=min_nights, max_nights=max_nights)]
         rows = [dec(r) for r in rows]
         if region:
-            rows = [r for r in rows if r["region"] == region]
-        return {"deals": rows}
+            rows = [r for r in rows if places.in_region(r, region)]
+        return {"deals": with_alts(rows[:min(limit, 1000)])}
 
     @app.get("/api/explore")
     def explore(month: str | None = None, max_price: float | None = None, region: str | None = None,
                 min_nights: int | None = None, max_nights: int | None = None,
-                sort: Literal["price", "value", "saving"] = "price") -> dict[str, Any]:
+                sort: Literal["price", "value", "saving", "distance"] = "price", direct: bool = False,
+                source: str | None = None, origin_airport: str | None = None,
+                rated: bool = False) -> dict[str, Any]:
         """The cheapest current fare to each destination from the discovery sweep."""
         cfg = store.get_settings()
         rows = [_decorate(r, cfg) for r in store.cheapest_per_destination(
-            "discover", month, max_price, min_nights, max_nights, extra=costs.extra_cost(cfg))]
+            "discover", month, max_price, min_nights, max_nights, extra=costs.extra_cost(cfg),
+            direct_only=direct, source=source, origin_airport=origin_airport)]
         if region:
-            rows = [r for r in rows if r["region"] == region]
+            rows = [r for r in rows if places.in_region(r, region)]
+        if rated:
+            rows = [r for r in rows if r["grade"]]
         if sort == "value":  # cheapest per km first; places with no known distance last
             rows.sort(key=lambda r: (r["pence_per_km"] is None, r["pence_per_km"] or 0, r["price"]))
         elif sort == "saving":
             rows.sort(key=lambda r: (-(r["discount"] or -1), r["price"]))
-        return {"destinations": rows}
+        elif sort == "distance":
+            rows.sort(key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0, r["price"]))
+        return {"destinations": with_alts(rows)}
 
     @app.get("/api/positioning")
     def positioning(month: str | None = None, region: str | None = None) -> dict[str, Any]:
@@ -314,7 +357,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
             if c["london"]:
                 dec(c["london"])
         if region:
-            out = [c for c in out if c["long"]["region"] == region]
+            out = [c for c in out if places.in_region(c["long"], region)]
         return {"combos": out, "hubs": store.get_settings()["positioning_hubs"]}
 
     @app.get("/api/holidays")
@@ -326,7 +369,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         rows = [_decorate(r, cfg) for r in store.offers(scope="holiday", order="price", limit=5000)]
         rows.sort(key=lambda r: (r["total_price"], r["price"]))  # cheapest all in, per place
         if region:
-            rows = [r for r in rows if r["region"] == region]
+            rows = [r for r in rows if places.in_region(r, region)]
         limit = max(1, min(per_break, 100))
 
         def cheapest(match: Any) -> list[dict[str, Any]]:
@@ -354,14 +397,14 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         """All current fares for a route/scope (e.g. other dates on the same route)."""
         rows = store.offers(scope=scope, watch_id=watch_id, route=route, month=month, order=sort, include_dismissed=True,
                             limit=min(limit, 2000))
-        return {"offers": [dec(r) for r in rows]}
+        return {"offers": with_alts([dec(r) for r in rows])}
 
     @app.get("/api/offers/{oid}")
     def offer(oid: int) -> dict[str, Any]:
         o = store.offer(oid)
         if not o:
             raise HTTPException(404, "no such offer")
-        return {"offer": dec(o)}
+        return {"offer": with_alts([dec(o)])[0]}
 
     @app.post("/api/offers/{oid}/status")
     def set_status(oid: int, body: dict[str, str]) -> dict[str, Any]:
@@ -382,7 +425,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
         if live is None:
             raise HTTPException(409, "Live checks need DUFFEL_TOKEN in .env")
         try:
-            return {"offer": dec(scanner.check_live(live, oid))}
+            return {"offer": with_alts([dec(scanner.check_live(live, oid))])[0]}
         except KeyError:
             raise HTTPException(404, "no such offer") from None
         except ProviderError as e:
@@ -412,6 +455,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
             r["destination_name"] = d["name"] if d else None
             r["country"] = d["country"] if d else None
             r["region"] = d["region"] if d else None
+            r["subregion"] = d["subregion"] if d else None
             r["ours"] = ours.get(code) if code else None
             r["watches"] = watch_dests.get(code, []) if code else []
         return {"items": rows}
@@ -552,7 +596,7 @@ def create_app(store: Store, provider: FareProvider, *, live: LivePricer | None 
 
     @app.get("/api/places")
     def find_places(q: str = "") -> dict[str, Any]:
-        return {"places": places.search(q), "regions": places.REGIONS, "london": places.LONDON_AIRPORTS}
+        return {"places": places.search(q), "regions": places.REGIONS, "subregions": places.SUBREGIONS, "london": places.LONDON_AIRPORTS}
 
     # --- the built UI (standalone mode) ---------------------------------------------------
 

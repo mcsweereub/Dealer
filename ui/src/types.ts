@@ -46,6 +46,7 @@ export interface Offer {
   destination_name: string;
   country: string;
   region: string;
+  subregion: string | null;
   destination_airport_name: string;
   origin_airport_name: string;
   options?: number;
@@ -60,6 +61,17 @@ export interface Offer {
   bag_known: boolean;
   total_price: number;
   airline_code: string;
+  history_days: number | null;
+  history_needed: number;
+  /** Cheapest price other sources have for the same trip (route and dates). */
+  alts?: AltPrice[];
+}
+
+export interface AltPrice {
+  source: string;
+  price: number;
+  currency: string;
+  last_seen: string;
 }
 
 export interface HolidayBreak {
@@ -151,6 +163,8 @@ export interface Status {
   live_source: string | null;
   scan: ScanState;
   next_scan: string | null;
+  history_since: string | null;
+  min_history_days: number;
   last_scan: ScanRow | null;
   recent_scans: ScanRow[];
   counts: { discover: Counts; watch: Counts };
@@ -169,6 +183,7 @@ export interface Settings {
   good_discount: number;
   great_discount: number;
   min_samples: number;
+  min_history_days: number;
   lookback_days: number;
   watch_drop_alert: number;
   positioning_enabled: boolean;
@@ -264,6 +279,7 @@ export interface GoogleBudget {
   allowance_today: number;
   account_left: number | null;
   account_per_month: number | null;
+  next_scan: { searches: number; trips: number; waiting: number };
 }
 
 export interface Place {

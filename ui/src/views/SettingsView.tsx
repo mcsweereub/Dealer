@@ -424,6 +424,10 @@ export function SettingsView({ shell }: { shell: Shell }) {
         <label className="dlr-field"><span>Min. prices before judging</span>
           <input className="dlr-num" type="number" min={2} max={100} value={s.min_samples}
             onChange={(e) => set("min_samples", Number(e.target.value))} /></label>
+        <label className="dlr-field" title="A route's prices must have been tracked for this long before any fare on it is called a deal">
+          <span>Days of price history before judging</span>
+          <input className="dlr-num" type="number" min={1} max={60} value={s.min_history_days}
+            onChange={(e) => set("min_history_days", Number(e.target.value))} /></label>
       </div>
 
       <h2>Schedule</h2>
@@ -436,7 +440,9 @@ export function SettingsView({ shell }: { shell: Shell }) {
             onChange={(e) => set("scan_interval_hours", Number(e.target.value))} /> hours</label>
       </div>
       <p className="dlr-muted dlr-small">
-        To scan when the app is closed, schedule <code>uv run dealer-scan</code> with Windows Task Scheduler.
+        Every 48 hours builds a price record without wasting searches. A Windows scheduled task
+        ("Dealer scan") also runs <code>dealer-scan --skip-if-recent 40</code> every 2 days, so scans happen when
+        the app is closed and don't double up when it's open.
       </p>
 
       <div className="dlr-actions">

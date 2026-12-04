@@ -67,10 +67,11 @@
 .dlr textarea { width: 100%; resize: vertical; }
 .dlr .dlr-num { width: 6.5em; }
 
-.dlr-shell { display: grid; grid-template-columns: 196px 1fr; height: 100%; min-height: 100vh; }
-/* Sticky, one screen tall: the scan box stays in view however long the page gets. */
+/* One screen tall standalone; inside the hub, capped at the tab's own height (max-height: 100%
+   applies once the container has a height). Only the main pane scrolls, so the scan box stays in view. */
+.dlr-shell { display: grid; grid-template-columns: 196px 1fr; grid-template-rows: minmax(0, 1fr); height: 100vh; max-height: 100%; }
 .dlr-nav { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--dlr-line); background: var(--dlr-surface);
-  position: sticky; top: 0; align-self: start; height: 100vh; box-sizing: border-box; overflow-y: auto; }
+  min-height: 0; overflow-y: auto; }
 .dlr-nav > button { justify-content: space-between; border-color: transparent; }
 .dlr-nav > button.on { background: var(--dlr-bg); border-color: var(--dlr-line); font-weight: 600; }
 .dlr-brand { font-weight: 700; font-size: 1.1rem; padding: 4px 8px 16px; }
@@ -84,7 +85,7 @@
 .dlr-progress.full > div { background: var(--dlr-high); }
 .dlr-meter { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--dlr-line); }
 .dlr-meter-head { display: flex; justify-content: space-between; }
-.dlr-main { padding: 22px 30px 40px; overflow: auto; min-width: 0; }
+.dlr-main { padding: 22px 30px 40px; overflow: auto; min-width: 0; min-height: 0; }
 
 .dlr-banner { padding: 8px 12px; border-radius: var(--dlr-radius-sm); margin-bottom: 14px; background: color-mix(in srgb, var(--dlr-warning) 14%, transparent); }
 .dlr-banner-error { background: color-mix(in srgb, var(--dlr-high) 14%, transparent); }
@@ -110,8 +111,15 @@
   background: var(--dlr-surface); border: 1px solid var(--dlr-line); border-left: 4px solid var(--dlr-line);
   border-radius: var(--dlr-radius); padding: 14px 16px;
 }
-.dlr-card.dlr-great { border-left-color: var(--dlr-great); }
-.dlr-card.dlr-good { border-left-color: var(--dlr-good); }
+/* Kinds of deal, told apart quietly: side stripe, a faint wash of the same colour, a tinted price. */
+.dlr-card.dlr-great, .dlr .dlr-tile.dlr-great { border-left-color: var(--dlr-great); background: color-mix(in srgb, var(--dlr-great) 5%, var(--dlr-surface)); }
+.dlr-card.dlr-good, .dlr .dlr-tile.dlr-good { border-left-color: var(--dlr-good); background: color-mix(in srgb, var(--dlr-good) 4%, var(--dlr-surface)); }
+.dlr-card.dlr-budget { border-left-color: color-mix(in srgb, var(--dlr-accent) 70%, var(--dlr-line)); background: color-mix(in srgb, var(--dlr-accent) 3%, var(--dlr-surface)); }
+.dlr-great .dlr-price, .dlr-great .dlr-tile-price { color: color-mix(in srgb, var(--dlr-great) 80%, var(--dlr-fg)); }
+.dlr-good .dlr-price, .dlr-good .dlr-tile-price { color: color-mix(in srgb, var(--dlr-good) 75%, var(--dlr-fg)); }
+.dlr-budget .dlr-price { color: color-mix(in srgb, var(--dlr-accent) 70%, var(--dlr-fg)); }
+.dlr-alts { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.dlr-cheaper { color: var(--dlr-great); font-weight: 600; }
 .dlr-card.dlr-compact { padding: 10px 14px; margin-top: 8px; box-shadow: none; }
 .dlr-card-main { display: flex; justify-content: space-between; gap: 16px; }
 .dlr-route { color: var(--dlr-muted); font-size: .88rem; }
@@ -129,13 +137,15 @@
 .dlr-badge.budget { background: color-mix(in srgb, var(--dlr-accent) 16%, transparent); color: var(--dlr-accent); }
 .dlr-badge.low { background: transparent; border: 1px solid var(--dlr-line); color: var(--dlr-fg); }
 .dlr-badge.new { background: var(--dlr-accent); color: var(--dlr-on-accent); }
-.dlr-badge.dlr-src { background: transparent; border: 1px solid var(--dlr-line); color: var(--dlr-muted); font-weight: 500; }
-.dlr-badge.dlr-src.demo { background: color-mix(in srgb, var(--dlr-warning) 22%, transparent); color: var(--dlr-fg); border: 1px dashed var(--dlr-warning); }
+.dlr-badge.dlr-src { background: transparent; border: 1px solid var(--dlr-line); color: var(--dlr-muted); font-weight: 500; display: inline-flex; align-items: center; gap: 5px; }
+.dlr-badge.dlr-src::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dlr-muted); }
+.dlr-badge.src-ryanair::before { background: var(--dlr-accent); }
+.dlr-badge.src-google::before { background: var(--dlr-good); }
+.dlr-badge.src-demo::before { background: var(--dlr-warning); }
+.dlr-badge.dlr-src.src-demo { background: color-mix(in srgb, var(--dlr-warning) 22%, transparent); color: var(--dlr-fg); border: 1px dashed var(--dlr-warning); }
 
 .dlr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 .dlr .dlr-tile { display: flex; flex-direction: column; align-items: stretch; gap: 3px; text-align: left; padding: 12px 14px; border-radius: var(--dlr-radius); border-left-width: 4px; }
-.dlr .dlr-tile.dlr-great { border-left-color: var(--dlr-great); }
-.dlr .dlr-tile.dlr-good { border-left-color: var(--dlr-good); }
 .dlr .dlr-tile.on { outline: 2px solid var(--dlr-accent); }
 .dlr-tile-top { display: flex; justify-content: space-between; gap: 8px; }
 .dlr-tile-name { font-weight: 600; }
@@ -195,8 +205,8 @@
 .dlr-dot.ok { background: var(--dlr-great); }
 
 @media (max-width: 760px) {
-  .dlr-shell { grid-template-columns: 1fr; }
-  .dlr-nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--dlr-line); height: auto; z-index: 1; }
+  .dlr-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .dlr-nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--dlr-line); }
   .dlr-nav-foot { margin: 0 0 0 auto; }
   .dlr-card-main, .dlr-watch-head { flex-direction: column; }
   .dlr-card-price, .dlr-watch-stats { text-align: left; }
@@ -209,3 +219,5 @@
 .dlr .dlr-break h3 { margin: 0 0 8px; font-size: 1rem; }
 .dlr .dlr-stretch { margin: 10px 0 0 12px; padding-left: 10px; border-left: 2px solid var(--dlr-line); }
 .dlr .dlr-stretch h4 { margin: 4px 0 8px; font-weight: 600; }
+
+.dlr-more { padding: 8px 10px; border: 1px solid var(--dlr-line); border-radius: var(--dlr-radius-sm); background: var(--dlr-surface); }

@@ -99,6 +99,24 @@ class GoogleChecker:
         last = self.last_checked(w["id"])
         return last is None or datetime.now() - last >= timedelta(hours=float(cfg["google_check_hours"]))
 
+    def estimate(self, watches: list[dict[str, Any]], cfg: dict[str, Any] | None = None) -> dict[str, int]:
+        """Searches a scan run now would spend, using the same rules as run() (trips that are due,
+        inside today's allowance), without asking SerpApi anything."""
+        cfg = cfg or self.store.get_settings()
+        if not cfg["google_enabled"]:
+            return {"searches": 0, "trips": 0, "waiting": 0}
+        allowance = self.budget(cfg)["allowance_today"]
+        searches = trips = waiting = 0
+        due = [w for w in watches if w["enabled"] and w["destinations"] and self.cost(w, cfg) and self.due(w, cfg)]
+        for w in sorted(due, key=lambda w: self.last_checked(w["id"]) or datetime.min):
+            c = self.cost(w, cfg)
+            if c > allowance - searches:
+                waiting += 1  # over today's share of the budget: waits for a later day
+                continue
+            searches += c
+            trips += 1
+        return {"searches": searches, "trips": trips, "waiting": waiting}
+
     # --- checks ---------------------------------------------------------------------------
 
     def run(self, watches: list[dict[str, Any]], cfg: dict[str, Any], *, forced: bool = False,
@@ -133,7 +151,7 @@ class GoogleChecker:
             say(f"Google Flights: {w['name']}")
             before = self.google.calls
             try:
-                res.fares[w["id"]] = self.check_watch(w, cfg)
+                res.fares[w["id"]] = self.check_watch(w, cfg, notes=res.skipped)
                 res.checked.append(w["id"])
                 self.store.put_kv(f"google_last:{w['id']}", datetime.now().isoformat(timespec="seconds"))
             except ProviderError as e:
@@ -145,7 +163,7 @@ class GoogleChecker:
             allowance -= used
         return res
 
-    def check_watch(self, w: dict[str, Any], cfg: dict[str, Any]) -> list[Fare]:
+    def check_watch(self, w: dict[str, Any], cfg: dict[str, Any], notes: list[str] | None = None) -> list[Fare]:
         today = self.today()
         start = max(date.fromisoformat(w["depart_from"]), today + timedelta(days=1))
         end = date.fromisoformat(w["depart_to"])
@@ -167,6 +185,9 @@ class GoogleChecker:
                         origin=LONDON, destination=city_of(dest), origin_airport=label, destination_airport=dest,
                         depart_date=p.outbound, return_date=p.ret, price=p.price, currency="GBP",
                         link=google_flights_url(label, dest, p.outbound, p.ret), source="google"))
+            if not found and notes is not None:  # say so, rather than a silent "0 fares"
+                notes.append(f"{w['name']}: Google returned no prices for {label} to {dest} "
+                             f"({start:%d %b} to {end:%d %b})")
             if found and cfg["google_insights"]:
                 best = min(found, key=lambda f: f.price)
                 ins = self.google.insights(origin, dest, best.depart_date, best.return_date, direct=direct)
